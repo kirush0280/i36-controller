@@ -1425,6 +1425,11 @@ async function loadQvlanTab(apId) {
   try {
     currentQvlan = await api(`/api/aps/${apId}/qvlan`);
     const q = currentQvlan;
+    const rows = [
+      ...q.ssid_2g.map((s, i) => ({ band: '2.4G', cls: 'qv-s2', idx: i, ...s })),
+      ...q.ssid_5g.map((s, i) => ({ band: '5G', cls: 'qv-s5', idx: i, ...s })),
+    ];
+    rows.sort((a, b) => (b.ssid_en ? 1 : 0) - (a.ssid_en ? 1 : 0));
     body.innerHTML = `
       <div class="card-box">
         <div class="form-grid" style="margin-bottom:14px">
@@ -1436,18 +1441,11 @@ async function loadQvlanTab(apId) {
         <table>
           <thead><tr><th>${esc(t('clients.band'))}</th><th>SSID</th><th>VLAN ID</th></tr></thead>
           <tbody>
-            ${q.ssid_2g.map((s, i) => `
-              <tr>
-                <td><span class="badge band">2.4G</span></td>
-                <td>${esc(s.ssid_name || '#' + s.ssid_index)} ${s.ssid_en?'●':''}</td>
-                <td><input class="qv-s2" data-idx="${i}" value="${esc(s.vlan_id)}" style="max-width:110px"></td>
-              </tr>
-            `).join('')}
-            ${q.ssid_5g.map((s, i) => `
-              <tr>
-                <td><span class="badge band">5G</span></td>
-                <td>${esc(s.ssid_name || '#' + s.ssid_index)} ${s.ssid_en?'●':''}</td>
-                <td><input class="qv-s5" data-idx="${i}" value="${esc(s.vlan_id)}" style="max-width:110px"></td>
+            ${rows.map(s => `
+              <tr style="${s.ssid_en ? '' : 'opacity:0.55'}">
+                <td><span class="badge band">${esc(s.band)}</span></td>
+                <td>${s.ssid_en ? `<b>${esc(s.ssid_name || '#' + s.ssid_index)}</b> <span style="color:var(--green)">●</span>` : esc(s.ssid_name || '#' + s.ssid_index)}</td>
+                <td><input class="${s.cls}" data-idx="${s.idx}" value="${esc(s.vlan_id)}" style="max-width:110px"></td>
               </tr>
             `).join('')}
           </tbody>
@@ -1544,6 +1542,9 @@ async function loadWifiScheduleTab(apId, radio) {
   body.innerHTML = `<div class="empty">${esc(t('sched.loading'))}</div>`;
   try {
     currentScheduleList = await api(`/api/aps/${apId}/wifi-schedule?radio=${encodeURIComponent(radio)}`);
+    const indexed = currentScheduleList
+      .map((row, i) => ({ row, i }))
+      .sort((a, b) => (b.row.wifi_ssid_en ? 1 : 0) - (a.row.wifi_ssid_en ? 1 : 0));
     body.innerHTML = `
       <div class="pill-row">
         <button class="sm ${radio==='2.4G'?'primary':''}" onclick="loadWifiScheduleTab(${apId}, '2.4G')">2.4 GHz</button>
@@ -1553,9 +1554,9 @@ async function loadWifiScheduleTab(apId, radio) {
         <table>
           <thead><tr><th>SSID</th><th>${esc(t('lb.enable'))}</th><th>${esc(t('sched.time'))}</th><th>${esc(t('sched.days'))}</th><th></th></tr></thead>
           <tbody>
-            ${currentScheduleList.map((row, i) => `
-              <tr>
-                <td><b>${esc(row.ssid || '#' + row.index)}</b></td>
+            ${indexed.map(({ row, i }) => `
+              <tr style="${row.wifi_ssid_en ? '' : 'opacity:0.55'}">
+                <td>${row.wifi_ssid_en ? `<b>${esc(row.ssid || '#' + row.index)}</b> <span style="color:var(--green)">●</span>` : esc(row.ssid || '#' + row.index)}</td>
                 <td><input type="checkbox" id="ws-en-${i}" ${row.enable?'checked':''}></td>
                 <td><input id="ws-time-${i}" value="${esc(row.time_range)}" style="max-width:130px"></td>
                 <td><input id="ws-days-${i}" value="${esc(row.days)}" style="max-width:140px"></td>
