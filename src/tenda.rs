@@ -371,6 +371,7 @@ impl TendaI36Client {
             .cookie_store(true)
             .danger_accept_invalid_certs(true)
             .redirect(reqwest::redirect::Policy::none())
+            .pool_max_idle_per_host(0)
             .timeout(Duration::from_secs(12))
             .build()?;
 

@@ -202,7 +202,8 @@ async fn main() {
     let poller_state = state.clone();
     tokio::spawn(async move {
         poll_all_aps(&poller_state).await;
-        let mut interval = tokio::time::interval(Duration::from_secs(30));
+        let mut interval = tokio::time::interval(Duration::from_secs(60));
+        interval.tick().await;
         loop {
             interval.tick().await;
             poll_all_aps(&poller_state).await;
