@@ -14,12 +14,15 @@ Manage multiple Tenda i36 access points from a single interface without needing 
 - **Full AP Management**:
   - **Traffic Statistics** — per-SSID RX/TX counters with automatic MB/GB/TB formatting.
   - **SSID & Security** — manage all SSID slots on `2.4G` and `5G`, WPA2/WPA3, Wi-Fi 7 MLO, client isolation, guest mode.
-  - **Radio / RF** — radio toggle, channel, channel width, and TX power.
+  - **Radio / RF & RF Optimization** — channel, width, TX power, Beacon/DTIM/RTS/Fragment, min/kick RSSI, 5 GHz Priority, OFDMA, MU-MIMO, ATF, Wi-Fi 7 Preamble Puncturing.
   - **Spectrum Scan** — scan neighboring Wi-Fi networks on `2.4G` and `5G`.
   - **Seamless Roaming** — configure `802.11k / 11v / 11r` and RSSI steering thresholds.
   - **MAC Filter** — per-band allow/deny lists.
+  - **QVLAN** — enable QVLAN, PVID, Management VLAN, and per-SSID VLAN IDs (`2.4G` / `5G`).
+  - **Load Balance & Wi-Fi Schedule** — AP/Band load balancing and per-SSID operating schedules.
   - **Network Settings** — LAN DHCP/Static IP, gateway, DNS, device name, and Management IP.
-  - **Tools & Maintenance** — ceiling LED on/off, Ping diagnostics from the AP, config backup download (`APCfm.cfg`), Reboot, and Syslog viewer/clear.
+  - **Tools & Maintenance** — ceiling LED on/off, Ping diagnostics, config backup (`APCfm.cfg`), Reboot (single & Reboot All), Scheduled Auto-Reboot, Time/NTP, CloudFi settings, Factory Reset, and Syslog viewer/clear.
+  - **Firmware Version Badges & Auto-Update Check** — displays current firmware on every card/row and automatically checks both AP cloud and `tendacn.com` for newer versions.
 - **Persistent Per-AP Sessions** — serialized per-AP requests with automatic re-login to prevent `Session expired` conflicts on GoAhead-http.
 - **Multi-language UI** — live language switcher in the header (`EN` / `RU`) with external JSON translation files.
 

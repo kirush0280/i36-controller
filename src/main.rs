@@ -14,9 +14,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tenda::{
-    ApSnapshot, FirmwareUpdateInfo, MacFilterConfig, NeighborAp, NetworkConfig, PingResult,
-    RoamingConfig, SysLogEntry, TendaError, TendaI36Client, UpdateNetworkInput, UpdateRadioInput,
-    UpdateSsidInput, WifiClient,
+    ApSnapshot, CloudFiConfig, FirmwareUpdateInfo, LoadBalanceConfig, MacFilterConfig, NeighborAp,
+    NetworkConfig, PingResult, QvlanConfig, RfOptimizeConfig, RoamingConfig, ScheduleRebootConfig,
+    SysLogEntry, TendaError, TendaI36Client, TimeConfig, UpdateNetworkInput, UpdateRadioInput,
+    UpdateSsidInput, WifiClient, WifiScheduleEntry,
 };
 use tokio::sync::{Mutex, RwLock};
 use tracing::{error, info, warn};
@@ -121,6 +122,13 @@ struct ReorderInput {
     ids: Vec<i64>,
 }
 
+#[derive(Debug, Deserialize)]
+struct UpdateWifiScheduleInput {
+    radio: String,
+    #[serde(flatten)]
+    entry: WifiScheduleEntry,
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
@@ -173,17 +181,26 @@ async fn main() {
         .route("/api/firmware/check", post(check_firmware_now))
         .route("/api/aps", get(list_aps).post(create_ap))
         .route("/api/aps/reorder", post(reorder_aps))
+        .route("/api/aps/reboot-all", post(reboot_all_aps))
         .route("/api/aps/{id}", patch(update_ap).delete(delete_ap))
         .route("/api/aps/{id}/refresh", post(refresh_ap))
         .route("/api/aps/{id}/kick", post(kick_client))
         .route("/api/aps/{id}/ssid", get(get_ssid).post(update_ssid))
         .route("/api/aps/{id}/radio", post(update_radio))
+        .route("/api/aps/{id}/rf-optimize", get(get_rf_optimize).post(update_rf_optimize))
+        .route("/api/aps/{id}/qvlan", get(get_qvlan).post(update_qvlan))
+        .route("/api/aps/{id}/load-balance", get(get_load_balance).post(update_load_balance))
+        .route("/api/aps/{id}/wifi-schedule", get(get_wifi_schedule).post(update_wifi_schedule))
+        .route("/api/aps/{id}/schedule-reboot", get(get_schedule_reboot).post(update_schedule_reboot))
+        .route("/api/aps/{id}/time", get(get_time_info).post(update_time_info))
+        .route("/api/aps/{id}/cloudfi", get(get_cloudfi).post(update_cloudfi))
         .route("/api/aps/{id}/network", get(get_network).post(update_network))
         .route("/api/aps/{id}/roaming", get(get_roaming).post(update_roaming))
         .route("/api/aps/{id}/mac-filter", get(get_mac_filter).post(update_mac_filter))
         .route("/api/aps/{id}/scan", get(scan_neighbors))
         .route("/api/aps/{id}/led", post(set_led))
         .route("/api/aps/{id}/reboot", post(reboot_ap))
+        .route("/api/aps/{id}/factory-reset", post(factory_reset_ap))
         .route("/api/aps/{id}/ping", post(ping_from_ap))
         .route("/api/aps/{id}/logs", get(get_logs).delete(clear_logs))
         .route("/api/aps/{id}/backup", get(download_backup))
@@ -715,6 +732,181 @@ async fn reboot_ap(
     let mutex = state.client_for(&ap).await?;
     let client = mutex.lock().await;
     Ok(Json(client.reboot().await?))
+}
+
+async fn reboot_all_aps(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let aps = state.db.list_aps()?;
+    let mut results = Vec::new();
+    for ap in aps {
+        let ok = match state.client_for(&ap).await {
+            Ok(mutex) => {
+                let client = mutex.lock().await;
+                client.reboot().await.is_ok()
+            }
+            Err(_) => false,
+        };
+        results.push(json!({ "id": ap.id, "name": ap.name, "ok": ok }));
+    }
+    Ok(Json(json!({ "results": results })))
+}
+
+async fn factory_reset_ap(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.factory_reset().await?))
+}
+
+async fn get_rf_optimize(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(q): Query<RadioQuery>,
+) -> Result<Json<RfOptimizeConfig>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.get_rf_optimize(&q.radio).await?))
+}
+
+async fn update_rf_optimize(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<RfOptimizeConfig>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.update_rf_optimize(&input).await?))
+}
+
+async fn get_qvlan(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<QvlanConfig>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.get_qvlan().await?))
+}
+
+async fn update_qvlan(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<QvlanConfig>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.update_qvlan(&input).await?))
+}
+
+async fn get_load_balance(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<LoadBalanceConfig>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.get_load_balance().await?))
+}
+
+async fn update_load_balance(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<LoadBalanceConfig>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.update_load_balance(&input).await?))
+}
+
+async fn get_wifi_schedule(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(q): Query<RadioQuery>,
+) -> Result<Json<Vec<WifiScheduleEntry>>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.get_wifi_schedule(&q.radio).await?))
+}
+
+async fn update_wifi_schedule(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<UpdateWifiScheduleInput>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.update_wifi_schedule(&input.radio, &input.entry).await?))
+}
+
+async fn get_schedule_reboot(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<ScheduleRebootConfig>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.get_schedule_reboot().await?))
+}
+
+async fn update_schedule_reboot(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<ScheduleRebootConfig>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.update_schedule_reboot(&input).await?))
+}
+
+async fn get_time_info(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<TimeConfig>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.get_time_info().await?))
+}
+
+async fn update_time_info(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<TimeConfig>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.update_time_info(&input).await?))
+}
+
+async fn get_cloudfi(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<CloudFiConfig>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.get_cloudfi().await?))
+}
+
+async fn update_cloudfi(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<CloudFiConfig>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.update_cloudfi(&input).await?))
 }
 
 async fn ping_from_ap(

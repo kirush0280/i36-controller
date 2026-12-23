@@ -194,7 +194,8 @@
   </div>
   <div class="header-actions">
     <select id="lang-select" class="lang-select" onchange="changeLanguage(this.value)" title="Language"></select>
-    <button onclick="loadAll()" data-i18n="btn.refresh">↻ Обновить</button>
+    <button onclick="loadAll(false)" data-i18n="btn.refresh">↻ Обновить</button>
+    <button class="danger" onclick="rebootAllAps()" data-i18n="btn.reboot_all">⟳ Ребут всех</button>
     <button class="primary" onclick="openApModal()" data-i18n="btn.add_ap">+ Добавить антенну</button>
   </div>
 </header>
@@ -626,9 +627,13 @@ function renderDetailShell() {
     ['traffic', t('detail.traffic')],
     ['ssid', t('detail.ssid')],
     ['rf', t('detail.rf')],
+    ['rf_opt', t('detail.rf_opt')],
     ['scan', t('detail.scan')],
     ['roaming', t('detail.roaming')],
     ['macfilter', t('detail.macfilter')],
+    ['qvlan', t('detail.qvlan')],
+    ['loadbalance', t('detail.loadbalance')],
+    ['schedule', t('detail.schedule')],
     ['network', t('detail.network')],
     ['tools', t('detail.tools')],
   ];
@@ -662,10 +667,14 @@ function renderDetailShell() {
   if (detailTab === 'clients') renderClientsTab(ap, s, body);
   else if (detailTab === 'traffic') renderTrafficTab(s, body);
   else if (detailTab === 'rf') renderRfTab(ap, s, body);
+  else if (detailTab === 'rf_opt') loadRfOptimizeTab(ap.id, '2.4G');
   else if (detailTab === 'ssid') loadSsidEditor(ap.id, '2.4G', '0');
   else if (detailTab === 'scan') renderScanTab(ap.id, body);
   else if (detailTab === 'roaming') loadRoamingTab(ap.id);
   else if (detailTab === 'macfilter') loadMacFilterTab(ap.id, '2.4G', '0');
+  else if (detailTab === 'qvlan') loadQvlanTab(ap.id);
+  else if (detailTab === 'loadbalance') loadLoadBalanceTab(ap.id);
+  else if (detailTab === 'schedule') loadWifiScheduleTab(ap.id, '2.4G');
   else if (detailTab === 'network') loadNetworkTab(ap.id);
   else if (detailTab === 'tools') renderToolsTab(ap, s, body);
 }
@@ -1067,7 +1076,23 @@ function renderToolsTab(ap, s, body) {
         <button onclick="toggleLed(${ap.id}, ${!ledState})">${esc(ledState ? t('tools.led_on_to_off') : t('tools.led_off_to_on'))}</button>
         <button onclick="window.location='/api/aps/${ap.id}/backup'">${esc(t('tools.backup'))}</button>
         <button class="danger" onclick="rebootAp(${ap.id})">${esc(t('tools.reboot'))}</button>
+        <button class="danger" onclick="factoryResetAp(${ap.id})">${esc(t('tools.factory_reset'))}</button>
       </div>
+    </div>
+
+    <div class="card-box" id="sched-reboot-box">
+      <h4>${esc(t('tools.sched_reboot_title'))}</h4>
+      <div style="color:var(--muted);font-size:12px">...</div>
+    </div>
+
+    <div class="card-box" id="ntp-box">
+      <h4>${esc(t('tools.ntp_title'))}</h4>
+      <div style="color:var(--muted);font-size:12px">...</div>
+    </div>
+
+    <div class="card-box" id="cloudfi-box">
+      <h4>${esc(t('tools.cloudfi_title'))}</h4>
+      <div style="color:var(--muted);font-size:12px">...</div>
     </div>
 
     <div class="card-box">
@@ -1090,6 +1115,390 @@ function renderToolsTab(ap, s, body) {
       <div id="logs-out"><div style="color:var(--muted);font-size:12px">${esc(t('tools.logs_hint'))}</div></div>
     </div>
   `;
+  loadToolsSubModules(ap.id);
+}
+
+async function loadToolsSubModules(apId) {
+  try {
+    const sr = await api(`/api/aps/${apId}/schedule-reboot`);
+    const box = document.getElementById('sched-reboot-box');
+    if (box) {
+      box.innerHTML = `
+        <h4>${esc(t('tools.sched_reboot_title'))}</h4>
+        <div class="form-grid">
+          <label class="check-row"><input type="checkbox" id="sr-en" ${sr.reboot_en?'checked':''}> ${esc(t('tools.sched_reboot_en'))}</label>
+          <label>${esc(t('tools.sched_type'))}
+            <select id="sr-type">
+              <option value="timing" ${sr.reboot_type==='timing'?'selected':''}>${esc(t('tools.sched_timing'))}</option>
+              <option value="interval" ${sr.reboot_type==='interval'?'selected':''}>${esc(t('tools.sched_interval'))}</option>
+            </select>
+          </label>
+          <label>${esc(t('tools.sched_days'))}<input id="sr-date" value="${esc(sr.reboot_date || '1;2;3;4;5;6;7')}"></label>
+          <label>${esc(t('tools.sched_time'))}<input id="sr-time" value="${esc(sr.reboot_time || '04:00')}"></label>
+          <label>${esc(t('tools.sched_interval_min'))}<input id="sr-int" value="${esc(sr.interval_time || '1440')}"></label>
+        </div>
+        <div style="margin-top:12px"><button class="primary sm" onclick="saveScheduleReboot(${apId})">${esc(t('btn.save'))}</button></div>
+      `;
+    }
+  } catch (e) {
+    const box = document.getElementById('sched-reboot-box');
+    if (box) box.innerHTML = `<h4>${esc(t('tools.sched_reboot_title'))}</h4><div style="color:#f87171;font-size:12px">${esc(e.message)}</div>`;
+  }
+
+  try {
+    const tm = await api(`/api/aps/${apId}/time`);
+    const box = document.getElementById('ntp-box');
+    if (box) {
+      box.innerHTML = `
+        <h4>${esc(t('tools.ntp_title'))}</h4>
+        <div class="form-grid">
+          <label>${esc(t('tools.ntp_mode'))}
+            <select id="tm-mode">
+              <option value="net" ${tm.mode==='net'?'selected':''}>${esc(t('tools.ntp_net'))}</option>
+              <option value="local" ${tm.mode==='local'?'selected':''}>${esc(t('tools.ntp_local'))}</option>
+            </select>
+          </label>
+          <label>${esc(t('tools.ntp_tz'))}<input id="tm-tz" value="${esc(tm.time_zone)}"></label>
+          <label>${esc(t('tools.ntp_interval'))}<input id="tm-int" value="${esc(tm.time_interval || '86400')}"></label>
+        </div>
+        <div style="margin-top:12px"><button class="primary sm" onclick="saveTimeInfo(${apId})">${esc(t('btn.save'))}</button></div>
+      `;
+    }
+  } catch (e) {
+    const box = document.getElementById('ntp-box');
+    if (box) box.innerHTML = `<h4>${esc(t('tools.ntp_title'))}</h4><div style="color:#f87171;font-size:12px">${esc(e.message)}</div>`;
+  }
+
+  try {
+    const cf = await api(`/api/aps/${apId}/cloudfi`);
+    const box = document.getElementById('cloudfi-box');
+    if (box) {
+      box.innerHTML = `
+        <h4>${esc(t('tools.cloudfi_title'))}</h4>
+        <div class="form-grid">
+          <label class="check-row"><input type="checkbox" id="cf-en" ${cf.ucloud_en?'checked':''}> ${esc(t('tools.cloudfi_en'))}</label>
+          <label>${esc(t('tools.cloudfi_id'))}<input id="cf-id" value="${esc(cf.ucloud_id)}"></label>
+          <label>${esc(t('tools.cloudfi_addr'))}<input id="cf-addr" value="${esc(cf.ucloud_address || cf.ucloud_url)}"></label>
+          <label>${esc(t('tools.cloudfi_status'))}<input value="${esc(cf.ucloud_status || '—')}" disabled></label>
+        </div>
+        <div style="margin-top:12px"><button class="primary sm" onclick="saveCloudFi(${apId}, '${esc(cf.ucloud_type)}', '${esc(cf.ucloud_connect_type)}', '${esc(cf.ucloud_mode)}')">${esc(t('btn.save'))}</button></div>
+      `;
+    }
+  } catch (e) {
+    const box = document.getElementById('cloudfi-box');
+    if (box) box.innerHTML = `<h4>${esc(t('tools.cloudfi_title'))}</h4><div style="color:#f87171;font-size:12px">${esc(e.message)}</div>`;
+  }
+}
+
+async function saveScheduleReboot(apId) {
+  try {
+    await api(`/api/aps/${apId}/schedule-reboot`, {
+      method: 'POST',
+      body: JSON.stringify({
+        reboot_en: document.getElementById('sr-en').checked,
+        reboot_type: document.getElementById('sr-type').value,
+        reboot_date: document.getElementById('sr-date').value,
+        reboot_time: document.getElementById('sr-time').value,
+        interval_time: document.getElementById('sr-int').value
+      })
+    });
+    toast(t('toast.saved'));
+  } catch (e) { toast(t('toast.error') + ': ' + e.message); }
+}
+
+async function saveTimeInfo(apId) {
+  try {
+    await api(`/api/aps/${apId}/time`, {
+      method: 'POST',
+      body: JSON.stringify({
+        mode: document.getElementById('tm-mode').value,
+        time_zone: document.getElementById('tm-tz').value,
+        time_interval: document.getElementById('tm-int').value,
+        time: ''
+      })
+    });
+    toast(t('toast.saved'));
+  } catch (e) { toast(t('toast.error') + ': ' + e.message); }
+}
+
+async function saveCloudFi(apId, uType, uConn, uMode) {
+  try {
+    await api(`/api/aps/${apId}/cloudfi`, {
+      method: 'POST',
+      body: JSON.stringify({
+        ucloud_en: document.getElementById('cf-en').checked,
+        ucloud_type: uType || '2',
+        ucloud_connect_type: uConn || '1',
+        ucloud_address: document.getElementById('cf-addr').value,
+        ucloud_mode: uMode || '1',
+        ucloud_id: document.getElementById('cf-id').value,
+        ucloud_url: '',
+        ucloud_status: ''
+      })
+    });
+    toast(t('toast.saved'));
+  } catch (e) { toast(t('toast.error') + ': ' + e.message); }
+}
+
+async function factoryResetAp(apId) {
+  if (!confirm(t('confirm.factory_reset'))) return;
+  try {
+    await api(`/api/aps/${apId}/factory-reset`, { method: 'POST' });
+    toast(t('toast.factory_reset_sent'));
+  } catch (e) { toast(t('toast.error') + ': ' + e.message); }
+}
+
+async function rebootAllAps() {
+  if (!confirm(t('confirm.reboot_all'))) return;
+  try {
+    await api('/api/aps/reboot-all', { method: 'POST' });
+    toast(t('toast.reboot_all_sent'));
+  } catch (e) { toast(t('toast.error') + ': ' + e.message); }
+}
+
+async function loadRfOptimizeTab(apId, radio) {
+  const body = document.getElementById('detail-body');
+  body.innerHTML = `<div class="empty">${esc(t('rfopt.loading'))}</div>`;
+  try {
+    const o = await api(`/api/aps/${apId}/rf-optimize?radio=${encodeURIComponent(radio)}`);
+    body.innerHTML = `
+      <div class="pill-row">
+        <button class="sm ${radio==='2.4G'?'primary':''}" onclick="loadRfOptimizeTab(${apId}, '2.4G')">2.4 GHz</button>
+        <button class="sm ${radio==='5G'?'primary':''}" onclick="loadRfOptimizeTab(${apId}, '5G')">5 GHz</button>
+      </div>
+      <div class="card-box">
+        <div class="form-grid">
+          <label>Beacon (100–999 ms)<input id="ro-beacon" value="${esc(o.beacon)}"></label>
+          <label>DTIM (1–255)<input id="ro-dtim" value="${esc(o.dtim)}"></label>
+          <label>RTS (1–2347)<input id="ro-rts" value="${esc(o.rts)}"></label>
+          <label>Fragment (256–2346)<input id="ro-frag" value="${esc(o.fragment)}"></label>
+          <label>${esc(t('rfopt.rssi'))}<input id="ro-rssi" value="${esc(o.rssi)}"></label>
+          <label>${esc(t('rfopt.kick_rssi'))}<input id="ro-krssi" value="${esc(o.disconnect_rssi)}"></label>
+          <label>${esc(t('rfopt.sta_timeout'))}<input id="ro-timeout" value="${esc(o.sta_timeout)}"></label>
+          <label>${esc(t('rfopt.penetration'))}
+            <select id="ro-pen">
+              <option value="strong" ${o.penetration==='strong'?'selected':''}>Coverage (strong)</option>
+              <option value="high" ${o.penetration==='high'?'selected':''}>Capacity (high)</option>
+            </select>
+          </label>
+          ${radio==='5G' ? `
+            <label class="check-row"><input type="checkbox" id="ro-p5" ${o.prio5g?'checked':''}> ${esc(t('rfopt.prio5g'))}</label>
+            <label>${esc(t('rfopt.prio5g_rssi'))}<input id="ro-p5r" value="${esc(o.prio5g_rssi)}"></label>
+            <label class="check-row"><input type="checkbox" id="ro-pp" ${o.preamble_punctrue?'checked':''}> Preamble Puncturing (Wi-Fi 7)</label>
+          ` : ''}
+          <label class="check-row"><input type="checkbox" id="ro-ofdma" ${o.ofdma?'checked':''}> OFDMA</label>
+          <label class="check-row"><input type="checkbox" id="ro-mimo" ${o.mimo?'checked':''}> MU-MIMO</label>
+          <label class="check-row"><input type="checkbox" id="ro-atf" ${o.atf?'checked':''}> Airtime Fairness (ATF)</label>
+          <label class="check-row"><input type="checkbox" id="ro-apsd" ${o.apsd?'checked':''}> WMM APSD</label>
+        </div>
+        <div style="margin-top:14px">
+          <button class="primary" onclick="saveRfOptimize(${apId}, '${radio}')">${esc(t('rfopt.save'))}</button>
+        </div>
+      </div>
+    `;
+  } catch (e) {
+    body.innerHTML = `<div class="empty" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</div>`;
+  }
+}
+
+async function saveRfOptimize(apId, radio) {
+  try {
+    await api(`/api/aps/${apId}/rf-optimize`, {
+      method: 'POST',
+      body: JSON.stringify({
+        radio,
+        beacon: document.getElementById('ro-beacon').value,
+        dtim: document.getElementById('ro-dtim').value,
+        rts: document.getElementById('ro-rts').value,
+        fragment: document.getElementById('ro-frag').value,
+        rssi: document.getElementById('ro-rssi').value,
+        disconnect_rssi: document.getElementById('ro-krssi').value,
+        sta_timeout: document.getElementById('ro-timeout').value,
+        penetration: document.getElementById('ro-pen').value,
+        prio5g: document.getElementById('ro-p5')?.checked || false,
+        prio5g_rssi: document.getElementById('ro-p5r')?.value || '-65',
+        preamble_punctrue: document.getElementById('ro-pp')?.checked || false,
+        ofdma: document.getElementById('ro-ofdma').checked,
+        mimo: document.getElementById('ro-mimo').checked,
+        atf: document.getElementById('ro-atf').checked,
+        apsd: document.getElementById('ro-apsd').checked
+      })
+    });
+    toast(t('toast.saved'));
+  } catch (e) { toast(t('toast.error') + ': ' + e.message); }
+}
+
+let currentQvlan = null;
+async function loadQvlanTab(apId) {
+  const body = document.getElementById('detail-body');
+  body.innerHTML = `<div class="empty">${esc(t('qvlan.loading'))}</div>`;
+  try {
+    currentQvlan = await api(`/api/aps/${apId}/qvlan`);
+    const q = currentQvlan;
+    body.innerHTML = `
+      <div class="card-box">
+        <div class="form-grid" style="margin-bottom:14px">
+          <label class="check-row"><input type="checkbox" id="qv-en" ${q.qvlan_en?'checked':''}> ${esc(t('qvlan.enable'))}</label>
+          <label>${esc(t('qvlan.pvid'))}<input id="qv-pvid" value="${esc(q.pvid)}"></label>
+          <label>${esc(t('qvlan.manage_vlan'))}<input id="qv-mvlan" value="${esc(q.manage_vlan)}"></label>
+          <label>${esc(t('qvlan.trunk'))}<input id="qv-trunk" value="${esc(q.trunk_port)}"></label>
+        </div>
+        <table>
+          <thead><tr><th>${esc(t('clients.band'))}</th><th>SSID</th><th>VLAN ID</th></tr></thead>
+          <tbody>
+            ${q.ssid_2g.map((s, i) => `
+              <tr>
+                <td><span class="badge band">2.4G</span></td>
+                <td>${esc(s.ssid_name || '#' + s.ssid_index)} ${s.ssid_en?'●':''}</td>
+                <td><input class="qv-s2" data-idx="${i}" value="${esc(s.vlan_id)}" style="max-width:110px"></td>
+              </tr>
+            `).join('')}
+            ${q.ssid_5g.map((s, i) => `
+              <tr>
+                <td><span class="badge band">5G</span></td>
+                <td>${esc(s.ssid_name || '#' + s.ssid_index)} ${s.ssid_en?'●':''}</td>
+                <td><input class="qv-s5" data-idx="${i}" value="${esc(s.vlan_id)}" style="max-width:110px"></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+        <div style="margin-top:14px">
+          <button class="primary" onclick="saveQvlan(${apId})">${esc(t('qvlan.save'))}</button>
+        </div>
+      </div>
+    `;
+  } catch (e) {
+    body.innerHTML = `<div class="empty" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</div>`;
+  }
+}
+
+async function saveQvlan(apId) {
+  if (!currentQvlan) return;
+  const payload = JSON.parse(JSON.stringify(currentQvlan));
+  payload.qvlan_en = document.getElementById('qv-en').checked;
+  payload.pvid = document.getElementById('qv-pvid').value;
+  payload.manage_vlan = document.getElementById('qv-mvlan').value;
+  payload.trunk_port = document.getElementById('qv-trunk').value;
+  document.querySelectorAll('.qv-s2').forEach(el => { payload.ssid_2g[el.dataset.idx].vlan_id = el.value; });
+  document.querySelectorAll('.qv-s5').forEach(el => { payload.ssid_5g[el.dataset.idx].vlan_id = el.value; });
+  try {
+    await api(`/api/aps/${apId}/qvlan`, { method: 'POST', body: JSON.stringify(payload) });
+    toast(t('toast.saved'));
+  } catch (e) { toast(t('toast.error') + ': ' + e.message); }
+}
+
+async function loadLoadBalanceTab(apId) {
+  const body = document.getElementById('detail-body');
+  body.innerHTML = `<div class="empty">${esc(t('lb.loading'))}</div>`;
+  try {
+    const lb = await api(`/api/aps/${apId}/load-balance`);
+    body.innerHTML = `
+      <div class="card-box">
+        <h4>${esc(t('lb.ap_title'))}</h4>
+        <div class="form-grid">
+          <label class="check-row"><input type="checkbox" id="lb-ap-en" ${lb.ap.enable?'checked':''}> ${esc(t('lb.enable'))}</label>
+          <label>${esc(t('lb.group'))}<input id="lb-ap-grp" value="${esc(lb.ap.group_name)}"></label>
+          <label>${esc(t('lb.start'))}<input id="lb-ap-start" value="${esc(lb.ap.start_val)}"></label>
+          <label>${esc(t('lb.diff'))}<input id="lb-ap-diff" value="${esc(lb.ap.diff_val)}"></label>
+          <label>${esc(t('lb.time'))}<input id="lb-ap-time" value="${esc(lb.ap.time)}"></label>
+          <label>${esc(t('lb.counts'))}<input id="lb-ap-cnt" value="${esc(lb.ap.counts)}"></label>
+        </div>
+      </div>
+      <div class="card-box">
+        <h4>${esc(t('lb.band_title'))}</h4>
+        <div class="form-grid">
+          <label class="check-row"><input type="checkbox" id="lb-b-en" ${lb.band.enable?'checked':''}> ${esc(t('lb.enable'))}</label>
+          <label>${esc(t('lb.start'))}<input id="lb-b-start" value="${esc(lb.band.start_val)}"></label>
+          <label>${esc(t('lb.diff'))}<input id="lb-b-diff" value="${esc(lb.band.diff_val)}"></label>
+          <label>${esc(t('lb.time'))}<input id="lb-b-time" value="${esc(lb.band.time)}"></label>
+          <label>${esc(t('lb.counts'))}<input id="lb-b-cnt" value="${esc(lb.band.counts)}"></label>
+        </div>
+      </div>
+      <button class="primary" onclick="saveLoadBalance(${apId})">${esc(t('lb.save'))}</button>
+    `;
+  } catch (e) {
+    body.innerHTML = `<div class="empty" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</div>`;
+  }
+}
+
+async function saveLoadBalance(apId) {
+  try {
+    await api(`/api/aps/${apId}/load-balance`, {
+      method: 'POST',
+      body: JSON.stringify({
+        ap: {
+          enable: document.getElementById('lb-ap-en').checked,
+          group_name: document.getElementById('lb-ap-grp').value,
+          start_val: document.getElementById('lb-ap-start').value,
+          diff_val: document.getElementById('lb-ap-diff').value,
+          time: document.getElementById('lb-ap-time').value,
+          counts: document.getElementById('lb-ap-cnt').value
+        },
+        band: {
+          enable: document.getElementById('lb-b-en').checked,
+          group_name: '',
+          start_val: document.getElementById('lb-b-start').value,
+          diff_val: document.getElementById('lb-b-diff').value,
+          time: document.getElementById('lb-b-time').value,
+          counts: document.getElementById('lb-b-cnt').value
+        }
+      })
+    });
+    toast(t('toast.saved'));
+  } catch (e) { toast(t('toast.error') + ': ' + e.message); }
+}
+
+let currentScheduleList = [];
+async function loadWifiScheduleTab(apId, radio) {
+  const body = document.getElementById('detail-body');
+  body.innerHTML = `<div class="empty">${esc(t('sched.loading'))}</div>`;
+  try {
+    currentScheduleList = await api(`/api/aps/${apId}/wifi-schedule?radio=${encodeURIComponent(radio)}`);
+    body.innerHTML = `
+      <div class="pill-row">
+        <button class="sm ${radio==='2.4G'?'primary':''}" onclick="loadWifiScheduleTab(${apId}, '2.4G')">2.4 GHz</button>
+        <button class="sm ${radio==='5G'?'primary':''}" onclick="loadWifiScheduleTab(${apId}, '5G')">5 GHz</button>
+      </div>
+      <div class="card-box" style="overflow-x:auto">
+        <table>
+          <thead><tr><th>SSID</th><th>${esc(t('lb.enable'))}</th><th>${esc(t('sched.time'))}</th><th>${esc(t('sched.days'))}</th><th></th></tr></thead>
+          <tbody>
+            ${currentScheduleList.map((row, i) => `
+              <tr>
+                <td><b>${esc(row.ssid || '#' + row.index)}</b></td>
+                <td><input type="checkbox" id="ws-en-${i}" ${row.enable?'checked':''}></td>
+                <td><input id="ws-time-${i}" value="${esc(row.time_range)}" style="max-width:130px"></td>
+                <td><input id="ws-days-${i}" value="${esc(row.days)}" style="max-width:140px"></td>
+                <td><button class="primary sm" onclick="saveWifiScheduleRow(${apId}, '${radio}', ${i})">${esc(t('btn.save'))}</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  } catch (e) {
+    body.innerHTML = `<div class="empty" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</div>`;
+  }
+}
+
+async function saveWifiScheduleRow(apId, radio, i) {
+  const row = currentScheduleList[i];
+  if (!row) return;
+  try {
+    await api(`/api/aps/${apId}/wifi-schedule`, {
+      method: 'POST',
+      body: JSON.stringify({
+        radio,
+        index: row.index,
+        ssid: row.ssid,
+        wifi_ssid_en: row.wifi_ssid_en,
+        enable: document.getElementById(`ws-en-${i}`).checked,
+        time_range: document.getElementById(`ws-time-${i}`).value,
+        days: document.getElementById(`ws-days-${i}`).value
+      })
+    });
+    toast(t('toast.saved'));
+  } catch (e) { toast(t('toast.error') + ': ' + e.message); }
 }
 
 async function toggleLed(apId, on) {
