@@ -876,6 +876,21 @@ function renderRfTab(ap, s, body) {
   `).join('');
 }
 
+function secTypeOptions(current) {
+  const opts = [
+    ['none', t('ssid.sec_none')],
+    ['wpa-psk', 'WPA-PSK'],
+    ['wpa2-psk', 'WPA2-PSK'],
+    ['mixed wpa/wpa2-psk', 'WPA/WPA2-PSK'],
+    ['wpa3saewpa2psk', 'WPA3-SAE / WPA2-PSK'],
+    ['wpa3sae', 'WPA3-SAE']
+  ];
+  if (current && !opts.some(([v]) => v === current)) {
+    opts.push([current, current]);
+  }
+  return opts.map(([v, label]) => `<option value="${esc(v)}" ${v===current?'selected':''}>${esc(label)}</option>`).join('');
+}
+
 async function loadSsidEditor(apId, radio, ssidIndex) {
   const body = document.getElementById('detail-body');
   const ap = aps.find(x => x.id === apId);
@@ -899,11 +914,7 @@ async function loadSsidEditor(apId, radio, ssidIndex) {
         <div class="form-grid">
           <label>${esc(t('ssid.name'))}<input id="s-ssid" value="${esc(d.ssid)}"></label>
           <label>${esc(t('ssid.security'))}
-            <select id="s-sec">
-              <option value="none" ${d.sec_type==='none'?'selected':''}>${esc(t('ssid.sec_none'))}</option>
-              <option value="mixed wpa/wpa2-psk" ${d.sec_type==='mixed wpa/wpa2-psk'?'selected':''}>WPA/WPA2-PSK</option>
-              <option value="wpa3saewpa2psk" ${d.sec_type==='wpa3saewpa2psk'?'selected':''}>WPA3-SAE / WPA2-PSK</option>
-            </select>
+            <select id="s-sec">${secTypeOptions(d.sec_type)}</select>
           </label>
           <label>${esc(t('ssid.password'))}<input id="s-pwd" value="${esc(d.wpapsk_pwd)}"></label>
           <label>${esc(t('ssid.max_clients'))}<input id="s-max" value="${esc(d.max_client_num)}"></label>
@@ -1930,11 +1941,7 @@ function renderBulkView() {
         <label>SSID Slot<input id="bs-idx" value="0"></label>
         <label>${esc(t('ssid.name'))}<input id="bs-ssid" placeholder="MyWiFi"></label>
         <label>${esc(t('ssid.security'))}
-          <select id="bs-sec">
-            <option value="mixed wpa/wpa2-psk">WPA/WPA2-PSK</option>
-            <option value="wpa3saewpa2psk">WPA3-SAE / WPA2-PSK</option>
-            <option value="none">${esc(t('ssid.sec_none'))}</option>
-          </select>
+          <select id="bs-sec">${secTypeOptions('wpa2-psk')}</select>
         </label>
         <label>${esc(t('ssid.password'))}<input id="bs-pwd" placeholder="Password"></label>
         <label>${esc(t('ssid.max_clients'))}<input id="bs-max" value="48"></label>
