@@ -39,10 +39,13 @@
 
 ## Быстрый старт
 
-### Требования
-- Установленный Rust (`cargo` / `rustc`)
+### Установка одной строкой (Linux / macOS)
+```bash
+curl -fsSL https://raw.githubusercontent.com/kirush0280/i36-controller/main/install.sh | bash
+```
+*(Скрипт сам проверит/поставит Rust, скачает или обновит репозиторий, соберёт release-бинарник, а на Linux под `root` автоматически создаст и запустит `systemd`-сервис.)*
 
-### Сборка и запуск
+### Ручная сборка и запуск
 ```bash
 git clone https://github.com/kirush0280/i36-controller.git
 cd i36-controller

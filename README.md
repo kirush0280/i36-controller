@@ -39,10 +39,13 @@ Manage multiple Tenda i36 access points from a single interface without needing 
 
 ## Quick Start
 
-### Requirements
-- Rust toolchain (`cargo` / `rustc`)
+### One-line Install (Linux / macOS)
+```bash
+curl -fsSL https://raw.githubusercontent.com/kirush0280/i36-controller/main/install.sh | bash
+```
+*(Installs Rust if missing, clones/updates the repo, builds the release binary, and on Linux under `root` automatically sets up and starts a `systemd` service.)*
 
-### Build & Run
+### Manual Build & Run
 ```bash
 git clone https://github.com/kirush0280/i36-controller.git
 cd i36-controller
