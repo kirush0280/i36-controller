@@ -45,6 +45,25 @@ curl -fsSL https://raw.githubusercontent.com/kirush0280/i36-controller/main/inst
 ```
 *(Installs Rust if missing, clones/updates the repo, builds the release binary, and on Linux under `root` automatically sets up and starts a `systemd` service.)*
 
+### Docker / MikroTik Container (`linux/amd64` + `linux/arm64`)
+Prebuilt multi-arch images are published automatically to GitHub Container Registry (`ghcr.io`):
+```bash
+docker run -d --name i36-controller \
+  -p 8090:8090 \
+  -v i36_data:/data \
+  ghcr.io/kirush0280/i36-controller:latest
+```
+
+**MikroTik RouterOS (`/container`) example (ARM64 / RB5009 / etc.):**
+```routeros
+/interface veth add name=veth-i36 address=172.18.0.4/24 gateway=172.18.0.1
+/interface bridge port add bridge=containers interface=veth-i36
+/container mounts add name=i36-data src=/usb2/containers/i36-controller/data dst=/data
+/container add remote-image=ghcr.io/kirush0280/i36-controller:latest \
+  interface=veth-i36 root-dir=/usb2/containers/i36-controller/image \
+  mounts=i36-data logging=yes start-on-boot=yes name=i36-controller
+```
+
 ### Manual Build & Run
 ```bash
 git clone https://github.com/kirush0280/i36-controller.git
