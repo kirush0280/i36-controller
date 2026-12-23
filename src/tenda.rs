@@ -103,6 +103,8 @@ pub struct WifiClient {
     pub ssid_index: String,
     pub ip: String,
     pub mac: String,
+    #[serde(default)]
+    pub description: String,
     pub connect_time_sec: u64,
     pub tx_rate: String,
     pub rx_rate: String,
@@ -627,6 +629,7 @@ impl TendaI36Client {
                         ssid_index: "0".to_string(),
                         ip: val_str(c, "ip"),
                         mac,
+                        description: String::new(),
                         connect_time_sec: val_str(c, "connectTime").parse().unwrap_or(0),
                         tx_rate: val_str(c, "txRate"),
                         rx_rate: val_str(c, "rxRate"),

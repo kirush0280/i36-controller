@@ -1,5 +1,6 @@
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
@@ -79,6 +80,11 @@ impl Database {
                 password TEXT NOT NULL,
                 sort_order INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE IF NOT EXISTS client_notes (
+                mac TEXT PRIMARY KEY,
+                description TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
             );",
         )?;
         // Migrations for existing DBs
@@ -166,6 +172,39 @@ impl Database {
             conn.execute(
                 "UPDATE aps SET sort_order = ?1 WHERE id = ?2",
                 params![(idx as i64) + 1, id],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn list_client_notes(&self) -> Result<HashMap<String, String>, DbError> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let mut stmt = conn.prepare("SELECT mac, description FROM client_notes")?;
+        let mut map = HashMap::new();
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for r in rows {
+            let (mac, desc) = r?;
+            if !desc.is_empty() {
+                map.insert(mac.to_uppercase(), desc);
+            }
+        }
+        Ok(map)
+    }
+
+    pub fn set_client_note(&self, mac: &str, description: &str) -> Result<(), DbError> {
+        let norm_mac = mac.trim().to_uppercase();
+        let desc = description.trim();
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        if desc.is_empty() {
+            conn.execute("DELETE FROM client_notes WHERE mac = ?1", params![norm_mac])?;
+        } else {
+            conn.execute(
+                "INSERT INTO client_notes (mac, description, updated_at)
+                 VALUES (?1, ?2, datetime('now'))
+                 ON CONFLICT(mac) DO UPDATE SET description = excluded.description, updated_at = datetime('now')",
+                params![norm_mac, desc],
             )?;
         }
         Ok(())

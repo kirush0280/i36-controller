@@ -129,6 +129,12 @@ struct UpdateWifiScheduleInput {
     entry: WifiScheduleEntry,
 }
 
+#[derive(Debug, Deserialize)]
+struct ClientNoteInput {
+    mac: String,
+    description: String,
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
@@ -205,6 +211,7 @@ async fn main() {
         .route("/api/aps/{id}/logs", get(get_logs).delete(clear_logs))
         .route("/api/aps/{id}/backup", get(download_backup))
         .route("/api/clients", get(list_all_clients))
+        .route("/api/clients/description", post(set_client_description))
         .with_state(state);
 
     info!("i36-controller listening on http://{bind_addr}");
@@ -487,15 +494,20 @@ async fn get_locale(Path(code): Path<String>) -> Result<Json<Value>, ApiError> {
 
 async fn list_aps(State(state): State<AppState>) -> Result<Json<Vec<ApWithSnapshot>>, ApiError> {
     let aps = state.db.list_aps()?;
+    let notes = state.db.list_client_notes().unwrap_or_default();
     let snaps = state.snapshots.read().await;
     let official = state.official_fw.read().await.clone();
     let out = aps
         .into_iter()
         .map(|ap| {
-            let snap = snaps
-                .get(&ap.id)
-                .cloned()
-                .map(|s| enrich_snapshot_with_fw(s, &official));
+            let snap = snaps.get(&ap.id).cloned().map(|mut s| {
+                for c in &mut s.clients {
+                    if let Some(d) = notes.get(&c.mac.to_uppercase()) {
+                        c.description = d.clone();
+                    }
+                }
+                enrich_snapshot_with_fw(s, &official)
+            });
             ApWithSnapshot {
                 ap: ApPublic::from(&ap),
                 snapshot: snap,
@@ -971,21 +983,37 @@ async fn list_all_clients(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<GlobalClientRow>>, ApiError> {
     let aps = state.db.list_aps()?;
+    let notes = state.db.list_client_notes().unwrap_or_default();
     let snaps = state.snapshots.read().await;
     let mut rows = Vec::new();
     for ap in aps {
         if let Some(snap) = snaps.get(&ap.id) {
             for c in &snap.clients {
+                let mut client = c.clone();
+                if let Some(d) = notes.get(&client.mac.to_uppercase()) {
+                    client.description = d.clone();
+                }
                 rows.push(GlobalClientRow {
                     ap_id: ap.id,
                     ap_name: ap.name.clone(),
                     ap_host: ap.host.clone(),
-                    client: c.clone(),
+                    client,
                 });
             }
         }
     }
     Ok(Json(rows))
+}
+
+async fn set_client_description(
+    State(state): State<AppState>,
+    Json(input): Json<ClientNoteInput>,
+) -> Result<StatusCode, ApiError> {
+    if input.mac.trim().is_empty() {
+        return Err(ApiError::BadRequest("mac is required".into()));
+    }
+    state.db.set_client_note(&input.mac, &input.description)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 enum ApiError {

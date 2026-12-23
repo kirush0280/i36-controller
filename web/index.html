@@ -234,6 +234,7 @@
         <thead>
           <tr>
             <th data-i18n="table.ap">Антенна</th>
+            <th data-i18n="clients.description">Описание</th>
             <th data-i18n="clients.band">Диапазон</th>
             <th data-i18n="table.ip">IP</th>
             <th>MAC</th>
@@ -261,6 +262,20 @@
     <div class="modal-actions">
       <button onclick="closeApModal()" data-i18n="btn.cancel">Отмена</button>
       <button class="primary" onclick="saveAp()" data-i18n="btn.save">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="client-modal">
+  <div class="modal">
+    <h3 data-i18n="clients.edit_desc_title">Описание клиента</h3>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="mono" id="cm-mac" style="color:var(--muted)"></div>
+      <label><span data-i18n="clients.description">Описание</span><input id="cm-desc"></label>
+    </div>
+    <div class="modal-actions">
+      <button onclick="closeClientModal()" data-i18n="btn.cancel">Отмена</button>
+      <button class="primary" onclick="saveClientDesc()" data-i18n="btn.save">Сохранить</button>
     </div>
   </div>
 </div>
@@ -294,6 +309,7 @@ function applyStaticI18n() {
   document.getElementById('client-search').placeholder = t('clients.search_placeholder');
   document.getElementById('f-name').placeholder = t('modal.name_ph');
   document.getElementById('f-desc').placeholder = t('modal.desc_ph');
+  document.getElementById('cm-desc').placeholder = t('clients.edit_desc_ph');
 }
 
 async function initI18n() {
@@ -680,6 +696,51 @@ function renderDetailShell() {
   else if (detailTab === 'tools') renderToolsTab(ap, s, body);
 }
 
+function renderClientDescCell(c) {
+  const safeMac = esc(c.mac);
+  const safeDesc = esc(c.description || '');
+  return `
+    <div style="display:flex;align-items:center;gap:6px">
+      ${c.description
+        ? `<span>${safeDesc}</span>`
+        : `<span style="color:var(--muted);font-size:12px;cursor:pointer" onclick="openClientModal('${safeMac}', '')">${esc(t('clients.add_desc'))}</span>`}
+      <button class="sm" style="padding:2px 6px" title="${esc(t('clients.edit_desc_title'))}" onclick="openClientModal('${safeMac}', '${safeDesc.replace(/'/g, '&#39;')}')">✎</button>
+    </div>
+  `;
+}
+
+let editingClientMac = null;
+function openClientModal(mac, currentDesc) {
+  editingClientMac = mac;
+  document.getElementById('cm-mac').textContent = mac;
+  const inp = document.getElementById('cm-desc');
+  inp.value = currentDesc || '';
+  inp.placeholder = t('clients.edit_desc_ph');
+  document.getElementById('client-modal').classList.add('open');
+  setTimeout(() => inp.focus(), 30);
+}
+
+function closeClientModal() {
+  document.getElementById('client-modal').classList.remove('open');
+  editingClientMac = null;
+}
+
+async function saveClientDesc() {
+  if (!editingClientMac) return;
+  const description = document.getElementById('cm-desc').value.trim();
+  try {
+    await api('/api/clients/description', {
+      method: 'POST',
+      body: JSON.stringify({ mac: editingClientMac, description })
+    });
+    closeClientModal();
+    toast(t('toast.saved'));
+    await loadAll(false);
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
 function renderClientsTab(ap, s, body) {
   if (!s.clients.length) {
     body.innerHTML = `<div class="empty">${esc(t('clients.empty'))}</div>`;
@@ -688,10 +749,11 @@ function renderClientsTab(ap, s, body) {
   body.innerHTML = `
     <div style="overflow-x:auto">
       <table>
-        <thead><tr><th>${esc(t('clients.band'))}</th><th>IP</th><th>MAC</th><th>${esc(t('clients.signal'))}</th><th>${esc(t('clients.rate'))}</th><th>${esc(t('clients.uptime'))}</th><th></th></tr></thead>
+        <thead><tr><th>${esc(t('clients.description'))}</th><th>${esc(t('clients.band'))}</th><th>IP</th><th>MAC</th><th>${esc(t('clients.signal'))}</th><th>${esc(t('clients.rate'))}</th><th>${esc(t('clients.uptime'))}</th><th></th></tr></thead>
         <tbody>
           ${s.clients.map(c => `
             <tr>
+              <td>${renderClientDescCell(c)}</td>
               <td><span class="badge band">${esc(c.radio)}</span></td>
               <td class="mono">${esc(c.ip)}</td>
               <td class="mono">${esc(c.mac)}</td>
@@ -1686,7 +1748,7 @@ function renderGlobalClients() {
   const rows = [];
   for (const ap of aps) {
     for (const c of (ap.snapshot?.clients || [])) {
-      const hay = `${ap.name} ${ap.description} ${ap.host} ${c.radio} ${c.ip} ${c.mac}`.toLowerCase();
+      const hay = `${ap.name} ${ap.description} ${ap.host} ${c.description || ''} ${c.radio} ${c.ip} ${c.mac}`.toLowerCase();
       if (!q || hay.includes(q)) rows.push({ ap, c });
     }
   }
@@ -1695,6 +1757,7 @@ function renderGlobalClients() {
     ? rows.map(({ ap, c }) => `
       <tr>
         <td><b>${esc(ap.name)}</b><div class="ap-host">${esc(ap.host)}</div></td>
+        <td>${renderClientDescCell(c)}</td>
         <td><span class="badge band">${esc(c.radio)}</span></td>
         <td class="mono">${esc(c.ip)}</td>
         <td class="mono">${esc(c.mac)}</td>
@@ -1704,7 +1767,7 @@ function renderGlobalClients() {
         <td><button class="sm danger" onclick="kick(${ap.id}, '${esc(c.radio)}', '${esc(c.ssid_index)}', '${esc(c.mac)}')">${esc(t('btn.kick'))}</button></td>
       </tr>
     `).join('')
-    : `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px">${esc(t('clients.not_found'))}</td></tr>`;
+    : `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:24px">${esc(t('clients.not_found'))}</td></tr>`;
 }
 
 function esc(s) {
