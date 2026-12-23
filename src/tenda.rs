@@ -427,7 +427,14 @@ impl TendaI36Client {
                 "time": now
             }
         });
-        let resp = self.post_modules(payload).await?;
+        let resp = match self.post_modules(payload.clone()).await {
+            Ok(v) => v,
+            Err(TendaError::SessionExpired) => {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                self.post_modules(payload).await?
+            }
+            Err(e) => return Err(e),
+        };
         let ok = resp
             .get("sysLogin")
             .and_then(|s| s.get("Login"))
