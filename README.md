@@ -6,6 +6,17 @@ Lightweight, self-hosted controller, unified REST API, and dark-themed Web UI fo
 
 Manage multiple Tenda i36 access points from a single interface without needing SSH, Telnet, cloud accounts, or hardware controllers.
 
+## Screenshots
+
+### Table View & Traffic Statistics (EN)
+![Table View and Traffic Statistics](docs/screenshots/dashboard-table-traffic.png)
+
+### Card View (EN)
+![Card View](docs/screenshots/dashboard-cards.png)
+
+### Table View & RF Settings (RU)
+![Russian UI and RF Settings](docs/screenshots/dashboard-ru-rf.png)
+
 ## Features
 
 - **Single Pane of Glass** — monitor all access points in one place (Online/Offline, CPU, RAM, LAN link speed, LED status, client count, active SSIDs).

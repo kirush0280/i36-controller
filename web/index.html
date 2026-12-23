@@ -268,16 +268,17 @@
 <div class="toast" id="toast"></div>
 
 <script>
+const urlParams = new URLSearchParams(window.location.search);
 let aps = [];
-let selectedApId = null;
-let detailTab = 'clients';
+let selectedApId = urlParams.get('ap') ? parseInt(urlParams.get('ap'), 10) : null;
+let detailTab = urlParams.get('tab') || 'clients';
 let editingApId = null;
 let mainTab = 'aps';
-let apViewMode = localStorage.getItem('i36_view_mode') || 'cards';
+let apViewMode = urlParams.get('view') || localStorage.getItem('i36_view_mode') || 'cards';
 let dragApId = null;
 let currentMacFilter = null;
 let scanCache = {};
-let currentLang = localStorage.getItem('i36_lang') || (navigator.language?.startsWith('ru') ? 'ru' : 'en');
+let currentLang = urlParams.get('lang') || localStorage.getItem('i36_lang') || (navigator.language?.startsWith('ru') ? 'ru' : 'en');
 let dict = {};
 
 function t(key) {
