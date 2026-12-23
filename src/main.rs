@@ -14,10 +14,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tenda::{
-    ApSnapshot, CloudFiConfig, FirmwareUpdateInfo, LoadBalanceConfig, MacFilterConfig, NeighborAp,
-    NetworkConfig, PingResult, QvlanConfig, RfOptimizeConfig, RoamingConfig, ScheduleRebootConfig,
-    SysLogEntry, TendaError, TendaI36Client, TimeConfig, UpdateNetworkInput, UpdateRadioInput,
-    UpdateSsidInput, WifiClient, WifiScheduleEntry,
+    ApSnapshot, ChannelLoadRow, CloudFiConfig, FirmwareUpdateInfo, LoadBalanceConfig,
+    MacFilterConfig, NeighborAp, NetworkConfig, PingResult, QvlanConfig, RfOptimizeConfig,
+    RoamingConfig, ScheduleRebootConfig, SysLogEntry, TendaError, TendaI36Client, TimeConfig,
+    UpdateNetworkInput, UpdateRadioInput, UpdateSsidInput, WifiClient, WifiScheduleEntry,
 };
 use tokio::sync::{Mutex, RwLock};
 use tracing::{error, info, warn};
@@ -136,6 +136,34 @@ struct ClientNoteInput {
     description: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct BulkLedInput {
+    ap_ids: Vec<i64>,
+    on: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct BulkSsidInput {
+    ap_ids: Vec<i64>,
+    #[serde(flatten)]
+    ssid: UpdateSsidInput,
+}
+
+#[derive(Debug, Deserialize)]
+struct BulkRoamingInput {
+    ap_ids: Vec<i64>,
+    #[serde(flatten)]
+    roaming: RoamingConfig,
+}
+
+#[derive(Debug, Serialize)]
+struct BulkResultRow {
+    id: i64,
+    name: String,
+    ok: bool,
+    error: Option<String>,
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
@@ -205,6 +233,10 @@ async fn main() {
         .route("/api/aps/{id}/roaming", get(get_roaming).post(update_roaming))
         .route("/api/aps/{id}/mac-filter", get(get_mac_filter).post(update_mac_filter))
         .route("/api/aps/{id}/scan", get(scan_neighbors))
+        .route("/api/aps/{id}/channel-analysis", get(channel_analysis))
+        .route("/api/bulk/led", post(bulk_led))
+        .route("/api/bulk/ssid", post(bulk_ssid))
+        .route("/api/bulk/roaming", post(bulk_roaming))
         .route("/api/aps/{id}/led", post(set_led))
         .route("/api/aps/{id}/reboot", post(reboot_ap))
         .route("/api/aps/{id}/factory-reset", post(factory_reset_ap))
@@ -731,6 +763,148 @@ async fn scan_neighbors(
     let mutex = state.client_for(&ap).await?;
     let client = mutex.lock().await;
     Ok(Json(client.scan_neighbors(&q.radio).await?))
+}
+
+async fn channel_analysis(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(q): Query<RadioQuery>,
+) -> Result<Json<Vec<ChannelLoadRow>>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.analyze_channels(&q.radio).await?))
+}
+
+async fn bulk_led(
+    State(state): State<AppState>,
+    Json(input): Json<BulkLedInput>,
+) -> Result<Json<Vec<BulkResultRow>>, ApiError> {
+    let mut results = Vec::new();
+    for id in input.ap_ids {
+        match state.db.get_ap(id) {
+            Ok(ap) => {
+                let res = match state.client_for(&ap).await {
+                    Ok(m) => {
+                        let c = m.lock().await;
+                        c.set_led(input.on).await
+                    }
+                    Err(e) => Err(e),
+                };
+                match res {
+                    Ok(_) => {
+                        let snap = poll_single_ap(&state, &ap).await;
+                        state.snapshots.write().await.insert(ap.id, snap);
+                        results.push(BulkResultRow {
+                            id: ap.id,
+                            name: ap.name,
+                            ok: true,
+                            error: None,
+                        });
+                    }
+                    Err(e) => results.push(BulkResultRow {
+                        id: ap.id,
+                        name: ap.name,
+                        ok: false,
+                        error: Some(e.to_string()),
+                    }),
+                }
+            }
+            Err(e) => results.push(BulkResultRow {
+                id,
+                name: format!("#{id}"),
+                ok: false,
+                error: Some(e.to_string()),
+            }),
+        }
+    }
+    Ok(Json(results))
+}
+
+async fn bulk_ssid(
+    State(state): State<AppState>,
+    Json(input): Json<BulkSsidInput>,
+) -> Result<Json<Vec<BulkResultRow>>, ApiError> {
+    let mut results = Vec::new();
+    for id in input.ap_ids {
+        match state.db.get_ap(id) {
+            Ok(ap) => {
+                let res = match state.client_for(&ap).await {
+                    Ok(m) => {
+                        let c = m.lock().await;
+                        c.update_ssid(&input.ssid).await
+                    }
+                    Err(e) => Err(e),
+                };
+                match res {
+                    Ok(_) => {
+                        let snap = poll_single_ap(&state, &ap).await;
+                        state.snapshots.write().await.insert(ap.id, snap);
+                        results.push(BulkResultRow {
+                            id: ap.id,
+                            name: ap.name,
+                            ok: true,
+                            error: None,
+                        });
+                    }
+                    Err(e) => results.push(BulkResultRow {
+                        id: ap.id,
+                        name: ap.name,
+                        ok: false,
+                        error: Some(e.to_string()),
+                    }),
+                }
+            }
+            Err(e) => results.push(BulkResultRow {
+                id,
+                name: format!("#{id}"),
+                ok: false,
+                error: Some(e.to_string()),
+            }),
+        }
+    }
+    Ok(Json(results))
+}
+
+async fn bulk_roaming(
+    State(state): State<AppState>,
+    Json(input): Json<BulkRoamingInput>,
+) -> Result<Json<Vec<BulkResultRow>>, ApiError> {
+    let mut results = Vec::new();
+    for id in input.ap_ids {
+        match state.db.get_ap(id) {
+            Ok(ap) => {
+                let res = match state.client_for(&ap).await {
+                    Ok(m) => {
+                        let c = m.lock().await;
+                        c.update_roaming(&input.roaming).await
+                    }
+                    Err(e) => Err(e),
+                };
+                match res {
+                    Ok(_) => results.push(BulkResultRow {
+                        id: ap.id,
+                        name: ap.name,
+                        ok: true,
+                        error: None,
+                    }),
+                    Err(e) => results.push(BulkResultRow {
+                        id: ap.id,
+                        name: ap.name,
+                        ok: false,
+                        error: Some(e.to_string()),
+                    }),
+                }
+            }
+            Err(e) => results.push(BulkResultRow {
+                id,
+                name: format!("#{id}"),
+                ok: false,
+                error: Some(e.to_string()),
+            }),
+        }
+    }
+    Ok(Json(results))
 }
 
 async fn set_led(

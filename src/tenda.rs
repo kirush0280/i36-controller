@@ -235,6 +235,13 @@ pub struct NeighborAp {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChannelLoadRow {
+    pub channel: String,
+    pub ssid_count: u32,
+    pub usage_percent: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SysLogEntry {
     pub index: String,
     pub time: String,
@@ -988,6 +995,50 @@ impl TendaI36Client {
                 bandwidth: val_str(item, "bandwidth"),
                 sec_type: val_str(item, "secType"),
                 signal: val_str(item, "signal"),
+            })
+            .collect())
+    }
+
+    pub async fn analyze_channels(&self, radio: &str) -> Result<Vec<ChannelLoadRow>, TendaError> {
+        self.ensure_login().await?;
+        let channels_str = if radio == "5G" {
+            "36,40,44,48,52,56,60,64,149,153,157,161,165"
+        } else {
+            "1,2,3,4,5,6,7,8,9,10,11,12,13"
+        };
+        let resp = self
+            .rpc(json!({
+                "wifiChannelAnalyse": {
+                    "radio": radio,
+                    "channel": channels_str
+                }
+            }))
+            .await?;
+
+        let ca = resp
+            .get("wifiChannelAnalyse")
+            .ok_or_else(|| TendaError::Protocol("missing wifiChannelAnalyse".into()))?;
+        if val_str(ca, "err_code") == "-1" {
+            return Err(TendaError::Protocol("Radio is disabled or busy".into()));
+        }
+
+        let ch_list: Vec<&str> = channels_str.split(',').collect();
+        let nums: Vec<u32> = val_str(ca, "channelNum")
+            .split(',')
+            .map(|s| s.trim().parse().unwrap_or(0))
+            .collect();
+        let pcts: Vec<u32> = val_str(ca, "channelPercent")
+            .split(',')
+            .map(|s| s.trim().parse().unwrap_or(0))
+            .collect();
+
+        Ok(ch_list
+            .iter()
+            .enumerate()
+            .map(|(i, ch)| ChannelLoadRow {
+                channel: ch.to_string(),
+                ssid_count: *nums.get(i).unwrap_or(&0),
+                usage_percent: *pcts.get(i).unwrap_or(&0),
             })
             .collect())
     }

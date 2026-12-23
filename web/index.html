@@ -181,6 +181,10 @@
     box-shadow: 0 10px 30px rgba(0,0,0,0.4); display: none; z-index: 100;
   }
   .empty { color: var(--muted); padding: 28px; text-align: center; background: var(--panel); border: 1px dashed var(--border); border-radius: var(--radius); }
+  .bar-track { width: 100%; max-width: 260px; height: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s; }
+  .bulk-ap-list { display: flex; flex-wrap: wrap; gap: 10px; }
+  .bulk-ap-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); cursor: pointer; font-size: 13px; }
   pre.out-box {
     background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
     padding: 12px; font-size: 12px; overflow-x: auto; margin-top: 10px; max-height: 300px;
@@ -216,6 +220,7 @@
     <div style="display:flex;gap:6px">
       <button class="tab active" id="tab-aps" onclick="switchMainTab('aps')" data-i18n="tabs.aps">Антенны</button>
       <button class="tab" id="tab-clients" onclick="switchMainTab('clients')" data-i18n="tabs.all_clients">Все клиенты</button>
+      <button class="tab" id="tab-bulk" onclick="switchMainTab('bulk')" data-i18n="tabs.bulk">Массовые действия</button>
     </div>
     <div class="view-switch" id="ap-view-switch">
       <button id="btn-view-cards" class="active" onclick="setApView('cards')" data-i18n="view.cards">⊞ Карточки</button>
@@ -251,6 +256,10 @@
         <tbody id="global-clients-body"></tbody>
       </table>
     </div>
+  </section>
+
+  <section id="view-bulk" style="display:none">
+    <div id="bulk-container"></div>
   </section>
 </main>
 
@@ -297,6 +306,7 @@ let apViewMode = urlParams.get('view') || localStorage.getItem('i36_view_mode') 
 let dragApId = null;
 let currentMacFilter = null;
 let scanCache = {};
+let channelCache = {};
 let currentLang = urlParams.get('lang') || localStorage.getItem('i36_lang') || (navigator.language?.startsWith('ru') ? 'ru' : 'en');
 let dict = {};
 
@@ -944,15 +954,62 @@ async function saveSsid(apId, radio, ssidIndex) {
 
 function renderScanTab(apId, body) {
   const cached = scanCache[apId];
+  const cachedCh = channelCache[apId];
   body.innerHTML = `
     <div class="pill-row">
       <button class="primary sm" onclick="runScan(${apId}, '2.4G')">${esc(t('scan.btn_2g'))}</button>
       <button class="primary sm" onclick="runScan(${apId}, '5G')">${esc(t('scan.btn_5g'))}</button>
+      <button class="sm" onclick="runChannelAnalysis(${apId}, '2.4G')">📊 ${esc(t('scan.ch_btn_2g'))}</button>
+      <button class="sm" onclick="runChannelAnalysis(${apId}, '5G')">📊 ${esc(t('scan.ch_btn_5g'))}</button>
     </div>
+    <div id="channel-out" style="margin-bottom:14px"></div>
     <div id="scan-out"><div class="empty">${esc(t('scan.prompt'))}</div></div>
   `;
-  if (cached) {
-    renderScanResults(cached.list);
+  if (cachedCh) renderChannelResults(cachedCh.radio, cachedCh.list);
+  if (cached) renderScanResults(cached.list);
+}
+
+function renderChannelResults(radio, list) {
+  const out = document.getElementById('channel-out');
+  if (!out || !list || !list.length) return;
+  const best = [...list].sort((a, b) => (a.usage_percent - b.usage_percent) || (a.ssid_count - b.ssid_count))[0];
+  out.innerHTML = `
+    <div class="card-box">
+      <div class="toolbar" style="margin-bottom:10px">
+        <h4 style="margin:0">📊 ${esc(radio)} — ${esc(t('scan.ch_usage'))}</h4>
+        <span class="badge ok">${esc(t('scan.ch_best'))}: CH ${esc(best.channel)} (${best.usage_percent}%, ${best.ssid_count} ${esc(t('scan.ch_ssids'))})</span>
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>${esc(t('scan.channel'))}</th><th>${esc(t('scan.ch_ssids'))}</th><th>${esc(t('scan.ch_usage'))}</th><th style="width:280px"></th></tr></thead>
+          <tbody>
+            ${list.map(row => {
+              const color = row.usage_percent < 30 ? 'var(--green)' : row.usage_percent < 65 ? 'var(--yellow)' : 'var(--red)';
+              return `
+                <tr>
+                  <td class="mono"><b>CH ${esc(row.channel)}</b></td>
+                  <td class="mono">${row.ssid_count}</td>
+                  <td class="mono">${row.usage_percent}%</td>
+                  <td><div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, row.usage_percent)}%;background:${color}"></div></div></td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+async function runChannelAnalysis(apId, radio) {
+  const out = document.getElementById('channel-out');
+  out.innerHTML = `<div class="empty">${esc(t('scan.ch_running'))}</div>`;
+  try {
+    const list = await api(`/api/aps/${apId}/channel-analysis?radio=${encodeURIComponent(radio)}`);
+    channelCache[apId] = { radio, list };
+    renderChannelResults(radio, list);
+  } catch (e) {
+    out.innerHTML = `<div class="empty" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</div>`;
   }
 }
 
@@ -1789,10 +1846,189 @@ function switchMainTab(tab) {
   mainTab = tab;
   document.getElementById('tab-aps').classList.toggle('active', tab === 'aps');
   document.getElementById('tab-clients').classList.toggle('active', tab === 'clients');
+  document.getElementById('tab-bulk').classList.toggle('active', tab === 'bulk');
   document.getElementById('view-aps').style.display = tab === 'aps' ? 'block' : 'none';
   document.getElementById('view-clients').style.display = tab === 'clients' ? 'block' : 'none';
+  document.getElementById('view-bulk').style.display = tab === 'bulk' ? 'block' : 'none';
   document.getElementById('ap-view-switch').style.display = tab === 'aps' ? 'inline-flex' : 'none';
   if (tab === 'clients') renderGlobalClients();
+  if (tab === 'bulk') renderBulkView();
+}
+
+function getSelectedBulkApIds() {
+  return Array.from(document.querySelectorAll('.bulk-ap-cb:checked')).map(el => parseInt(el.value, 10));
+}
+
+function selectOnlineBulkAps() {
+  document.querySelectorAll('.bulk-ap-cb').forEach(el => {
+    const ap = aps.find(a => a.id === parseInt(el.value, 10));
+    el.checked = !!ap?.snapshot?.online;
+  });
+}
+
+function renderBulkResults(results) {
+  const box = document.getElementById('bulk-results');
+  if (!box) return;
+  box.innerHTML = `
+    <div class="card-box">
+      <h4>${esc(t('bulk.result_title'))}</h4>
+      <table>
+        <thead><tr><th>${esc(t('table.ap'))}</th><th>${esc(t('table.status'))}</th><th></th></tr></thead>
+        <tbody>
+          ${results.map(r => `
+            <tr>
+              <td><b>${esc(r.name)}</b></td>
+              <td>${r.ok ? '<span class="badge ok">✓ OK</span>' : '<span class="badge err">✕ Error</span>'}</td>
+              <td style="color:#f87171;font-size:12px">${esc(r.error || '')}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderBulkView() {
+  const container = document.getElementById('bulk-container');
+  container.innerHTML = `
+    <div class="card-box">
+      <div class="toolbar" style="margin-bottom:10px">
+        <h4 style="margin:0">${esc(t('bulk.select_aps'))}</h4>
+        <button class="sm" onclick="selectOnlineBulkAps()">${esc(t('bulk.select_online'))}</button>
+      </div>
+      <div class="bulk-ap-list">
+        ${aps.map(a => `
+          <label class="bulk-ap-chip">
+            <input type="checkbox" class="bulk-ap-cb" value="${a.id}" ${a.snapshot?.online ? 'checked' : ''}>
+            <span><b>${esc(a.name)}</b></span>
+            <span class="mono" style="color:var(--muted)">(${esc(a.host)})</span>
+            ${a.snapshot?.online ? '<span style="color:var(--green)">●</span>' : '<span style="color:var(--red)">●</span>'}
+          </label>
+        `).join('')}
+      </div>
+    </div>
+
+    <div id="bulk-results"></div>
+
+    <div class="card-box">
+      <h4>${esc(t('bulk.led_title'))}</h4>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="primary sm" onclick="runBulkLed(true)">${esc(t('bulk.led_on'))}</button>
+        <button class="sm" onclick="runBulkLed(false)">${esc(t('bulk.led_off'))}</button>
+      </div>
+    </div>
+
+    <div class="card-box">
+      <h4>${esc(t('bulk.ssid_title'))}</h4>
+      <div class="form-grid">
+        <label>${esc(t('clients.band'))}
+          <select id="bs-radio">
+            <option value="2.4G">2.4 GHz</option>
+            <option value="5G">5 GHz</option>
+          </select>
+        </label>
+        <label>SSID Slot<input id="bs-idx" value="0"></label>
+        <label>${esc(t('ssid.name'))}<input id="bs-ssid" placeholder="MyWiFi"></label>
+        <label>${esc(t('ssid.security'))}
+          <select id="bs-sec">
+            <option value="mixed wpa/wpa2-psk">WPA/WPA2-PSK</option>
+            <option value="wpa3saewpa2psk">WPA3-SAE / WPA2-PSK</option>
+            <option value="none">${esc(t('ssid.sec_none'))}</option>
+          </select>
+        </label>
+        <label>${esc(t('ssid.password'))}<input id="bs-pwd" placeholder="Password"></label>
+        <label>${esc(t('ssid.max_clients'))}<input id="bs-max" value="48"></label>
+        <label class="check-row"><input type="checkbox" id="bs-en" checked> ${esc(t('ssid.enabled'))}</label>
+        <label class="check-row"><input type="checkbox" id="bs-bcast" checked> ${esc(t('ssid.broadcast'))}</label>
+        <label class="check-row"><input type="checkbox" id="bs-mlo"> ${esc(t('ssid.mlo'))}</label>
+        <label class="check-row"><input type="checkbox" id="bs-iso"> ${esc(t('ssid.sta_isolate'))}</label>
+      </div>
+      <div style="margin-top:12px">
+        <button class="primary sm" onclick="runBulkSsid()">${esc(t('bulk.apply_btn'))}</button>
+      </div>
+    </div>
+
+    <div class="card-box">
+      <h4>${esc(t('bulk.roaming_title'))}</h4>
+      <div class="form-grid">
+        <label class="check-row"><input type="checkbox" id="br-11k" checked> 802.11k</label>
+        <label class="check-row"><input type="checkbox" id="br-11v" checked> 802.11v</label>
+        <label class="check-row"><input type="checkbox" id="br-11r"> 802.11r</label>
+        <label>${esc(t('roaming.rssi_2g'))}<input id="br-2g" value="-65"></label>
+        <label>${esc(t('roaming.rssi_5g'))}<input id="br-5g" value="-65"></label>
+        <label>${esc(t('roaming.band_rssi'))}<input id="br-band5" value="-62"></label>
+        <label>${esc(t('roaming.ap_rssi'))}<input id="br-ap5" value="-62"></label>
+      </div>
+      <div style="margin-top:12px">
+        <button class="primary sm" onclick="runBulkRoaming()">${esc(t('bulk.apply_btn'))}</button>
+      </div>
+    </div>
+  `;
+}
+
+async function runBulkLed(on) {
+  const ap_ids = getSelectedBulkApIds();
+  if (!ap_ids.length) { toast(t('bulk.no_aps')); return; }
+  try {
+    const res = await api('/api/bulk/led', { method: 'POST', body: JSON.stringify({ ap_ids, on }) });
+    renderBulkResults(res);
+    toast(t('toast.saved'));
+    await loadAll(false);
+  } catch (e) { toast(t('toast.error') + ': ' + e.message); }
+}
+
+async function runBulkSsid() {
+  const ap_ids = getSelectedBulkApIds();
+  if (!ap_ids.length) { toast(t('bulk.no_aps')); return; }
+  const ssid = document.getElementById('bs-ssid').value.trim();
+  if (!ssid) { toast(t('toast.error') + ': SSID required'); return; }
+  const secType = document.getElementById('bs-sec').value;
+  try {
+    const res = await api('/api/bulk/ssid', {
+      method: 'POST',
+      body: JSON.stringify({
+        ap_ids,
+        radio: document.getElementById('bs-radio').value,
+        ssid_index: document.getElementById('bs-idx').value || '0',
+        ssid,
+        ssid_en: document.getElementById('bs-en').checked,
+        broadcast_ssid: document.getElementById('bs-bcast').checked,
+        mlo_en: document.getElementById('bs-mlo').checked,
+        sta_isolate: document.getElementById('bs-iso').checked,
+        ssid_isolate: false,
+        wmf: false,
+        is_guest: false,
+        max_client_num: document.getElementById('bs-max').value || '48',
+        sec_type: secType,
+        wpapsk_pwd: secType === 'none' ? null : document.getElementById('bs-pwd').value
+      })
+    });
+    renderBulkResults(res);
+    toast(t('toast.saved'));
+    await loadAll(false);
+  } catch (e) { toast(t('toast.error') + ': ' + e.message); }
+}
+
+async function runBulkRoaming() {
+  const ap_ids = getSelectedBulkApIds();
+  if (!ap_ids.length) { toast(t('bulk.no_aps')); return; }
+  try {
+    const res = await api('/api/bulk/roaming', {
+      method: 'POST',
+      body: JSON.stringify({
+        ap_ids,
+        enable_11k: document.getElementById('br-11k').checked,
+        enable_11v: document.getElementById('br-11v').checked,
+        enable_11r: document.getElementById('br-11r').checked,
+        rssi_2g: document.getElementById('br-2g').value,
+        rssi_5g: document.getElementById('br-5g').value,
+        band_safe_rssi_5: document.getElementById('br-band5').value,
+        ap_safe_rssi_5: document.getElementById('br-ap5').value
+      })
+    });
+    renderBulkResults(res);
+    toast(t('toast.saved'));
+  } catch (e) { toast(t('toast.error') + ': ' + e.message); }
 }
 
 function renderGlobalClients() {
