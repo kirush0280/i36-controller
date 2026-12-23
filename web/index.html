@@ -235,7 +235,16 @@
 
   <section id="view-clients" style="display:none">
     <div class="toolbar">
-      <input class="search-input" id="client-search" oninput="renderGlobalClients()">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input class="search-input" id="client-search" oninput="renderGlobalClients()">
+        <select id="client-filter-ap" onchange="renderGlobalClients()"></select>
+        <select id="client-filter-ssid" onchange="renderGlobalClients()"></select>
+        <select id="client-filter-band" onchange="renderGlobalClients()">
+          <option value="" data-i18n="clients.filter_all_bands">Все диапазоны</option>
+          <option value="2.4G">2.4G</option>
+          <option value="5G">5G</option>
+        </select>
+      </div>
       <span id="global-clients-count" style="color:var(--muted);font-size:12px"></span>
     </div>
     <div style="background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);overflow-x:auto">
@@ -244,6 +253,7 @@
           <tr>
             <th data-i18n="table.ap">Антенна</th>
             <th data-i18n="clients.description">Описание</th>
+            <th>SSID</th>
             <th data-i18n="clients.band">Диапазон</th>
             <th data-i18n="table.ip">IP</th>
             <th>MAC</th>
@@ -786,11 +796,12 @@ function renderClientsTab(ap, s, body) {
   body.innerHTML = `
     <div style="overflow-x:auto">
       <table>
-        <thead><tr><th>${esc(t('clients.description'))}</th><th>${esc(t('clients.band'))}</th><th>IP</th><th>MAC</th><th>${esc(t('clients.signal'))}</th><th>${esc(t('clients.rate'))}</th><th>${esc(t('clients.uptime'))}</th><th></th></tr></thead>
+        <thead><tr><th>${esc(t('clients.description'))}</th><th>SSID</th><th>${esc(t('clients.band'))}</th><th>IP</th><th>MAC</th><th>${esc(t('clients.signal'))}</th><th>${esc(t('clients.rate'))}</th><th>${esc(t('clients.uptime'))}</th><th></th></tr></thead>
         <tbody>
           ${s.clients.map(c => `
             <tr>
               <td>${renderClientDescCell(c)}</td>
+              <td><b>${esc(c.ssid || '#' + c.ssid_index)}</b></td>
               <td><span class="badge band">${esc(c.radio)}</span></td>
               <td class="mono">${esc(c.ip)}</td>
               <td class="mono">${esc(c.mac)}</td>
@@ -2039,11 +2050,35 @@ async function runBulkRoaming() {
 }
 
 function renderGlobalClients() {
-  const q = (document.getElementById('client-search').value || '').toLowerCase();
-  const rows = [];
+  const apSel = document.getElementById('client-filter-ap');
+  const ssidSel = document.getElementById('client-filter-ssid');
+  const bandSel = document.getElementById('client-filter-band');
+
+  const prevAp = apSel.value;
+  const prevSsid = ssidSel.value;
+  const ssidSet = new Set();
   for (const ap of aps) {
     for (const c of (ap.snapshot?.clients || [])) {
-      const hay = `${ap.name} ${ap.description} ${ap.host} ${c.description || ''} ${c.radio} ${c.ip} ${c.mac}`.toLowerCase();
+      if (c.ssid) ssidSet.add(c.ssid);
+    }
+  }
+  apSel.innerHTML = `<option value="">${esc(t('clients.filter_all_aps'))}</option>` +
+    aps.map(a => `<option value="${a.id}" ${String(a.id)===prevAp?'selected':''}>${esc(a.name)}</option>`).join('');
+  ssidSel.innerHTML = `<option value="">${esc(t('clients.filter_all_ssids'))}</option>` +
+    Array.from(ssidSet).sort().map(s => `<option value="${esc(s)}" ${s===prevSsid?'selected':''}>${esc(s)}</option>`).join('');
+
+  const q = (document.getElementById('client-search').value || '').toLowerCase();
+  const fAp = apSel.value;
+  const fSsid = ssidSel.value;
+  const fBand = bandSel.value;
+
+  const rows = [];
+  for (const ap of aps) {
+    if (fAp && String(ap.id) !== fAp) continue;
+    for (const c of (ap.snapshot?.clients || [])) {
+      if (fSsid && (c.ssid || '') !== fSsid) continue;
+      if (fBand && c.radio !== fBand) continue;
+      const hay = `${ap.name} ${ap.description} ${ap.host} ${c.description || ''} ${c.ssid || ''} ${c.radio} ${c.ip} ${c.mac}`.toLowerCase();
       if (!q || hay.includes(q)) rows.push({ ap, c });
     }
   }
@@ -2053,6 +2088,7 @@ function renderGlobalClients() {
       <tr>
         <td><b>${esc(ap.name)}</b><div class="ap-host">${esc(ap.host)}</div></td>
         <td>${renderClientDescCell(c)}</td>
+        <td><b>${esc(c.ssid || '#' + c.ssid_index)}</b></td>
         <td><span class="badge band">${esc(c.radio)}</span></td>
         <td class="mono">${esc(c.ip)}</td>
         <td class="mono">${esc(c.mac)}</td>
@@ -2062,7 +2098,7 @@ function renderGlobalClients() {
         <td><button class="sm danger" onclick="kick(${ap.id}, '${esc(c.radio)}', '${esc(c.ssid_index)}', '${esc(c.mac)}')">${esc(t('btn.kick'))}</button></td>
       </tr>
     `).join('')
-    : `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:24px">${esc(t('clients.not_found'))}</td></tr>`;
+    : `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px">${esc(t('clients.not_found'))}</td></tr>`;
 }
 
 function esc(s) {

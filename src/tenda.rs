@@ -102,6 +102,8 @@ pub struct SsidSummary {
 pub struct WifiClient {
     pub radio: String,
     pub ssid_index: String,
+    #[serde(default)]
+    pub ssid: String,
     pub ip: String,
     pub mac: String,
     #[serde(default)]
@@ -562,7 +564,7 @@ impl TendaI36Client {
             let r_stat = radio_resp.get("wifiRadioStatus");
             let r_cfg = radio_resp.get("wifiRadioGetIndoor");
 
-            let ssids = radio_resp
+            let ssids: Vec<SsidSummary> = radio_resp
                 .get("wifiSsidList")
                 .and_then(|v| v.as_array())
                 .map(|arr| {
@@ -584,6 +586,12 @@ impl TendaI36Client {
                         .collect()
                 })
                 .unwrap_or_default();
+
+            let active_ssids: Vec<(usize, String)> = ssids
+                .iter()
+                .filter(|s| s.enabled)
+                .map(|s| (s.index, s.ssid.clone()))
+                .collect();
 
             radios.push(RadioSnapshot {
                 radio: band.to_string(),
@@ -629,29 +637,39 @@ impl TendaI36Client {
                 }
             }
 
-            let cl_resp = self
-                .rpc(json!({
-                    "wifiClientList": { "radio": band, "ssidIndex": "0" }
-                }))
-                .await?;
+            let targets: Vec<(usize, String)> = if active_ssids.is_empty() {
+                vec![(0, String::new())]
+            } else {
+                active_ssids
+            };
 
-            if let Some(arr) = cl_resp.get("wifiClientList").and_then(|v| v.as_array()) {
-                for c in arr {
-                    let mac = val_str(c, "mac");
-                    if mac.is_empty() {
-                        continue;
+            for (ssid_idx, ssid_name) in targets {
+                let idx_str = ssid_idx.to_string();
+                let cl_resp = self
+                    .rpc(json!({
+                        "wifiClientList": { "radio": band, "ssidIndex": idx_str }
+                    }))
+                    .await?;
+
+                if let Some(arr) = cl_resp.get("wifiClientList").and_then(|v| v.as_array()) {
+                    for c in arr {
+                        let mac = val_str(c, "mac");
+                        if mac.is_empty() {
+                            continue;
+                        }
+                        clients.push(WifiClient {
+                            radio: band.to_string(),
+                            ssid_index: idx_str.clone(),
+                            ssid: ssid_name.clone(),
+                            ip: val_str(c, "ip"),
+                            mac,
+                            description: String::new(),
+                            connect_time_sec: val_str(c, "connectTime").parse().unwrap_or(0),
+                            tx_rate: val_str(c, "txRate"),
+                            rx_rate: val_str(c, "rxRate"),
+                            signal_dbm: val_str(c, "signal").parse().unwrap_or(0),
+                        });
                     }
-                    clients.push(WifiClient {
-                        radio: band.to_string(),
-                        ssid_index: "0".to_string(),
-                        ip: val_str(c, "ip"),
-                        mac,
-                        description: String::new(),
-                        connect_time_sec: val_str(c, "connectTime").parse().unwrap_or(0),
-                        tx_rate: val_str(c, "txRate"),
-                        rx_rate: val_str(c, "rxRate"),
-                        signal_dbm: val_str(c, "signal").parse().unwrap_or(0),
-                    });
                 }
             }
         }
