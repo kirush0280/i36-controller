@@ -30,6 +30,7 @@ const LOCALE_EN: &str = include_str!("../web/locales/en.json");
 struct LocaleMeta {
     code: String,
     name: String,
+    flag: String,
 }
 
 const TENDA_FW_HELP_URL: &str = "https://www.tendacn.com/product/help/i36";
@@ -430,9 +431,9 @@ async fn serve_index() -> Html<&'static str> {
 }
 
 async fn list_locales() -> Json<Vec<LocaleMeta>> {
-    let mut map: HashMap<String, String> = HashMap::new();
-    map.insert("ru".to_string(), "Русский".to_string());
-    map.insert("en".to_string(), "English".to_string());
+    let mut map: HashMap<String, (String, String)> = HashMap::new();
+    map.insert("ru".to_string(), ("Русский".to_string(), "🇷🇺".to_string()));
+    map.insert("en".to_string(), ("English".to_string(), "🇬🇧".to_string()));
 
     if let Ok(entries) = std::fs::read_dir("web/locales") {
         for entry in entries.flatten() {
@@ -447,7 +448,13 @@ async fn list_locales() -> Json<Vec<LocaleMeta>> {
                                 .and_then(|v| v.as_str())
                                 .unwrap_or(stem)
                                 .to_string();
-                            map.insert(stem.to_string(), name);
+                            let flag = val
+                                .get("_meta")
+                                .and_then(|m| m.get("flag"))
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("🌐")
+                                .to_string();
+                            map.insert(stem.to_string(), (name, flag));
                         }
                     }
                 }
@@ -457,7 +464,7 @@ async fn list_locales() -> Json<Vec<LocaleMeta>> {
 
     let mut list: Vec<LocaleMeta> = map
         .into_iter()
-        .map(|(code, name)| LocaleMeta { code, name })
+        .map(|(code, (name, flag))| LocaleMeta { code, name, flag })
         .collect();
     list.sort_by(|a, b| a.code.cmp(&b.code));
     Json(list)

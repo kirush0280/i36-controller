@@ -1,7 +1,8 @@
 {
   "_meta": {
     "code": "ru",
-    "name": "Русский"
+    "name": "Русский",
+    "flag": "🇷🇺"
   },
   "app.title": "Tenda i36 Controller",
   "app.subtitle": "Единое управление точками Wi-Fi 7 & REST API",

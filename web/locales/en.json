@@ -1,7 +1,8 @@
 {
   "_meta": {
     "code": "en",
-    "name": "English"
+    "name": "English",
+    "flag": "🇬🇧"
   },
   "app.title": "Tenda i36 Controller",
   "app.subtitle": "Unified Wi-Fi 7 Access Point Management & REST API",

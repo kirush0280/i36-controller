@@ -323,7 +323,7 @@ async function initI18n() {
     if (!locales.some(l => l.code === currentLang) && locales.length) {
       currentLang = locales[0].code;
     }
-    sel.innerHTML = locales.map(l => `<option value="${esc(l.code)}" ${l.code===currentLang?'selected':''}>🌐 ${esc(l.name)}</option>`).join('');
+    sel.innerHTML = locales.map(l => `<option value="${esc(l.code)}" ${l.code===currentLang?'selected':''}>${esc(l.flag || '🌐')} ${esc(l.name)}</option>`).join('');
     await loadLocale(currentLang);
   } catch (e) {
     console.error('Locale init error:', e);
