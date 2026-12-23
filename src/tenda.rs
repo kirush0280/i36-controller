@@ -79,6 +79,7 @@ pub struct RadioSnapshot {
     pub channel: String,
     pub bandwidth: String,
     pub net_mode: String,
+    pub net_mode_cfg: String,
     pub current_power: String,
     pub min_power: String,
     pub max_power: String,
@@ -578,6 +579,7 @@ impl TendaI36Client {
                 channel: r_stat.map(|v| val_str(v, "channel")).unwrap_or_default(),
                 bandwidth: r_stat.map(|v| val_str(v, "bandwidth")).unwrap_or_default(),
                 net_mode: r_stat.map(|v| val_str(v, "netMode")).unwrap_or_default(),
+                net_mode_cfg: r_cfg.map(|v| val_str(v, "netMode")).unwrap_or_default(),
                 current_power: r_cfg
                     .map(|v| val_str(v, "currentPower"))
                     .unwrap_or_default(),

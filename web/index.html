@@ -822,15 +822,39 @@ function renderTrafficTab(s, body) {
   `;
 }
 
+function rfModeOptions(radio, current) {
+  const opts = radio === '2.4G'
+    ? [
+        ['bgnaxbe', '802.11b/g/n/ax/be (Wi-Fi 7)'],
+        ['bgnax', '802.11b/g/n/ax (Wi-Fi 6)'],
+        ['bgn', '802.11b/g/n'],
+        ['bg', '802.11b/g'],
+        ['gn', '802.11g/n'],
+        ['n', '802.11n only']
+      ]
+    : [
+        ['acaxbe', '802.11a/n/ac/ax/be (Wi-Fi 7)'],
+        ['acax', '802.11a/n/ac/ax (Wi-Fi 6)'],
+        ['ac', '802.11a/n/ac (Wi-Fi 5)'],
+        ['an', '802.11a/n']
+      ];
+  const cur = current || opts[0][0];
+  if (!opts.some(([v]) => v === cur)) opts.unshift([cur, cur]);
+  return opts.map(([v, label]) => `<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(label)}</option>`).join('');
+}
+
 function renderRfTab(ap, s, body) {
   body.innerHTML = s.radios.map(r => `
     <div class="card-box">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
         <b>${esc(t('rf.band'))} ${esc(r.radio)}</b>
-        <span class="mono" style="color:var(--muted)">${esc(t('rf.mode'))}: ${esc(r.net_mode)} • ${esc(t('rf.power_range'))}: ${esc(r.min_power)}–${esc(r.max_power)} dBm</span>
+        <span class="mono" style="color:var(--muted)">${esc(t('rf.mode'))}: ${esc(formatProtocol(r.net_mode))} • ${esc(t('rf.power_range'))}: ${esc(r.min_power)}–${esc(r.max_power)} dBm</span>
       </div>
       <div class="form-grid">
         <label class="check-row"><input type="checkbox" id="rf-en-${r.radio}" ${r.enabled?'checked':''}> ${esc(t('rf.enabled'))}</label>
+        <label>${esc(t('rf.mode'))}
+          <select id="rf-mode-${r.radio}">${rfModeOptions(r.radio, r.net_mode_cfg)}</select>
+        </label>
         <label>${esc(t('rf.channel'))}<input id="rf-ch-${r.radio}" value="${esc(r.channel)}"></label>
         <label>${esc(t('rf.bandwidth'))}<input id="rf-bw-${r.radio}" value="${esc(r.bandwidth)}"></label>
         <label>${esc(t('rf.power'))}<input id="rf-pwr-${r.radio}" value="${esc(r.current_power)}"></label>
@@ -1669,7 +1693,7 @@ async function saveRadio(apId, radio) {
         channel: document.getElementById(`rf-ch-${radio}`).value,
         bandwidth: document.getElementById(`rf-bw-${radio}`).value,
         current_power: document.getElementById(`rf-pwr-${radio}`).value,
-        net_mode: r.net_mode.replace(/\//g, ''),
+        net_mode: document.getElementById(`rf-mode-${radio}`).value,
         country_code: r.country_code || 'ALL',
         lock_channel: r.lock_channel,
         lock_power: r.lock_power
