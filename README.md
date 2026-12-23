@@ -1,0 +1,87 @@
+# Tenda i36 Controller
+
+[Русская версия (README.ru.md)](README.ru.md)
+
+Lightweight, self-hosted controller, unified REST API, and dark-themed Web UI for **Tenda i36 (BE5010 Wi-Fi 7)** ceiling access points, written in **Rust**.
+
+Manage multiple Tenda i36 access points from a single interface without needing SSH, Telnet, cloud accounts, or hardware controllers.
+
+## Features
+
+- **Single Pane of Glass** — monitor all access points in one place (Online/Offline, CPU, RAM, LAN link speed, LED status, client count, active SSIDs).
+- **Card & Table Views + Custom Ordering** — switch between card grid and compact table views, reorder APs via drag-and-drop or buttons (persisted in SQLite).
+- **Global Client Search** — view connected clients across all APs and bands (`2.4G` / `5G`) with signal strength (dBm), TX/RX rates, uptime, and one-click **Kick**.
+- **Full AP Management**:
+  - **Traffic Statistics** — per-SSID RX/TX counters with automatic MB/GB/TB formatting.
+  - **SSID & Security** — manage all SSID slots on `2.4G` and `5G`, WPA2/WPA3, Wi-Fi 7 MLO, client isolation, guest mode.
+  - **Radio / RF** — radio toggle, channel, channel width, and TX power.
+  - **Spectrum Scan** — scan neighboring Wi-Fi networks on `2.4G` and `5G`.
+  - **Seamless Roaming** — configure `802.11k / 11v / 11r` and RSSI steering thresholds.
+  - **MAC Filter** — per-band allow/deny lists.
+  - **Network Settings** — LAN DHCP/Static IP, gateway, DNS, device name, and Management IP.
+  - **Tools & Maintenance** — ceiling LED on/off, Ping diagnostics from the AP, config backup download (`APCfm.cfg`), Reboot, and Syslog viewer/clear.
+- **Persistent Per-AP Sessions** — serialized per-AP requests with automatic re-login to prevent `Session expired` conflicts on GoAhead-http.
+- **Multi-language UI** — live language switcher in the header (`EN` / `RU`) with external JSON translation files.
+
+## Quick Start
+
+### Requirements
+- Rust toolchain (`cargo` / `rustc`)
+
+### Build & Run
+```bash
+git clone https://github.com/kirush0280/i36-controller.git
+cd i36-controller
+cargo build --release
+./target/release/i36-controller
+```
+
+By default, the server listens on `http://127.0.0.1:8090` and stores AP credentials locally in `i36_controller.db` (SQLite).
+
+### Environment Variables
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `I36_BIND` | `127.0.0.1:8090` | Listen address and port (e.g. `0.0.0.0:8090` or `192.168.100.28:8090`) |
+| `I36_DB_PATH` | `i36_controller.db` | Path to the SQLite database file |
+
+Example:
+```bash
+I36_BIND=0.0.0.0:8090 ./target/release/i36-controller
+```
+
+## REST API Overview
+
+- `GET /api/aps` — list all APs with latest cached snapshots
+- `POST /api/aps` — add an AP (`{ name, description, host, password }`)
+- `PATCH /api/aps/{id}` — update AP metadata/credentials
+- `DELETE /api/aps/{id}` — remove an AP
+- `POST /api/aps/reorder` — save AP display order (`{ ids: [1, 2, 3] }`)
+- `POST /api/aps/{id}/refresh` — poll AP immediately
+- `GET /api/clients` — list all clients across all APs
+- `POST /api/aps/{id}/kick` — disconnect a client (`{ radio, ssid_index, mac }`)
+- `GET / POST /api/aps/{id}/ssid` — get/update SSID & security
+- `POST /api/aps/{id}/radio` — update RF settings
+- `GET /api/aps/{id}/scan?radio=2.4G|5G` — scan neighboring Wi-Fi networks
+- `GET / POST /api/aps/{id}/roaming` — get/update 802.11k/v/r roaming
+- `GET / POST /api/aps/{id}/mac-filter` — get/update MAC filter
+- `GET / POST /api/aps/{id}/network` — get/update LAN & Management IP
+- `POST /api/aps/{id}/led` — toggle AP LED (`{ on: true|false }`)
+- `POST /api/aps/{id}/ping` — run ping from the AP (`{ target: "8.8.8.8" }`)
+- `POST /api/aps/{id}/reboot` — reboot the AP
+- `GET / DELETE /api/aps/{id}/logs` — read or clear AP syslog
+- `GET /api/aps/{id}/backup` — download AP config backup (`APCfm.cfg`)
+- `GET /api/locales` & `GET /api/locales/{code}` — list and fetch UI translations
+
+## Contributing Translations
+
+UI translations live in [`web/locales/`](web/locales/) as plain JSON files (`en.json`, `ru.json`).
+
+To add a new language:
+1. Copy `web/locales/en.json` to `web/locales/<code>.json` (e.g. `de.json`).
+2. Update `_meta.code` and `_meta.name`, then translate the string values.
+3. Restart or reload — the controller automatically discovers any `.json` file in `web/locales/` and adds it to the header language switcher.
+4. Open a Pull Request!
+
+## License
+
+MIT

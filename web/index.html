@@ -1,0 +1,1265 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>i36 Controller — Tenda Wi-Fi 7</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel-2: #1c222b;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #f97316;
+    --accent-hover: #ea580c;
+    --green: #22c55e;
+    --red: #ef4444;
+    --yellow: #eab308;
+    --blue: #38bdf8;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 24px; background: var(--panel);
+    border-bottom: 1px solid var(--border); gap: 16px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), #fb923c);
+    display: grid; place-items: center; font-weight: 800; color: #fff;
+  }
+  .brand h1 { margin: 0; font-size: 17px; font-weight: 700; }
+  .brand span { font-size: 12px; color: var(--muted); }
+  .header-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .lang-select {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer;
+  }
+
+  button {
+    cursor: pointer; border: 1px solid var(--border); background: var(--panel-2);
+    color: var(--text); padding: 7px 14px; border-radius: 8px; font-size: 13px;
+    font-weight: 500; transition: 0.15s;
+  }
+  button:hover { border-color: #484f58; background: #262c36; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: var(--accent-hover); }
+  button.danger { color: #fca5a5; border-color: rgba(239,68,68,0.4); }
+  button.danger:hover { background: rgba(239,68,68,0.15); }
+  button.sm { padding: 4px 10px; font-size: 12px; }
+
+  main { max-width: 1380px; margin: 0 auto; padding: 20px 24px 56px; }
+
+  .stats-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px; margin-bottom: 20px;
+  }
+  .stat-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  .stat-label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .stat-val { font-size: 24px; font-weight: 700; }
+
+  .tabs { display: flex; gap: 6px; margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .tab { background: transparent; border-color: transparent; color: var(--muted); }
+  .tab.active { background: var(--panel-2); border-color: var(--border); color: var(--text); }
+
+  .ap-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 14px;
+  }
+  .ap-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px; cursor: pointer; transition: 0.15s;
+  }
+  .ap-card:hover { border-color: #4b5563; }
+  .ap-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .ap-card.drag-over, tr.ap-row.drag-over td { outline: 2px dashed var(--accent); outline-offset: -2px; background: rgba(249,115,22,0.08); }
+  .ap-card.dragging, tr.ap-row.dragging { opacity: 0.45; }
+  .drag-handle { cursor: grab; color: var(--muted); user-select: none; padding: 0 4px; font-size: 14px; }
+  .drag-handle:active { cursor: grabbing; }
+  tr.ap-row { cursor: pointer; }
+  tr.ap-row.selected td { background: rgba(249,115,22,0.12); }
+  .view-switch { display: inline-flex; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
+  .view-switch button { border: none; background: transparent; padding: 5px 10px; font-size: 12px; color: var(--muted); border-radius: 6px; }
+  .view-switch button.active { background: var(--panel-2); color: var(--text); }
+  .order-btns { display: inline-flex; gap: 3px; align-items: center; }
+  .order-btns button { padding: 2px 6px; font-size: 11px; line-height: 1.2; }
+  .ap-table-wrap { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
+
+  .ap-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+  .ap-name { font-weight: 700; font-size: 15px; }
+  .ap-desc { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .ap-host { color: var(--muted); font-size: 12px; font-family: ui-monospace, monospace; }
+  .ap-card-right { display: flex; align-items: center; gap: 6px; }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  }
+  .badge.ok { background: rgba(34,197,94,0.14); color: #4ade80; }
+  .badge.err { background: rgba(239,68,68,0.14); color: #f87171; }
+  .badge.warn { background: rgba(234,179,8,0.14); color: #facc15; }
+  .badge.band { background: rgba(56,189,248,0.14); color: var(--blue); }
+
+  .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .meta-grid b { color: var(--text); font-weight: 600; }
+
+  .detail-panel {
+    margin-top: 20px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px;
+  }
+  .detail-head {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    flex-wrap: wrap; gap: 12px; margin-bottom: 16px; padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .subtabs { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+
+  .card-box {
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 16px; margin-bottom: 14px; background: rgba(255,255,255,0.01);
+  }
+  .card-box h4 { margin: 0 0 12px; font-size: 14px; }
+
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+  input, select, textarea {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 8px 10px; font-size: 13px; font-family: inherit;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+  .check-row { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; flex-direction: row; padding-top: 6px; }
+  .check-row input { width: 16px; height: 16px; }
+
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+  .search-input { min-width: 260px; }
+  .pill-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.65);
+    display: none; place-items: center; z-index: 50; padding: 16px;
+  }
+  .modal-backdrop.open { display: grid; }
+  .modal {
+    width: 100%; max-width: 460px; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 12px; padding: 20px;
+  }
+  .modal h3 { margin: 0 0 14px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .toast {
+    position: fixed; bottom: 20px; right: 20px; background: var(--panel-2);
+    border: 1px solid var(--border); padding: 10px 16px; border-radius: 8px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.4); display: none; z-index: 100;
+  }
+  .empty { color: var(--muted); padding: 28px; text-align: center; background: var(--panel); border: 1px dashed var(--border); border-radius: var(--radius); }
+  pre.out-box {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; font-size: 12px; overflow-x: auto; margin-top: 10px; max-height: 300px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">i36</div>
+    <div>
+      <h1 data-i18n="app.title">Tenda i36 Controller</h1>
+      <span data-i18n="app.subtitle">Unified Wi-Fi 7 Access Point Management &amp; REST API</span>
+    </div>
+  </div>
+  <div class="header-actions">
+    <select id="lang-select" class="lang-select" onchange="changeLanguage(this.value)" title="Language"></select>
+    <button onclick="loadAll()" data-i18n="btn.refresh">↻ Обновить</button>
+    <button class="primary" onclick="openApModal()" data-i18n="btn.add_ap">+ Добавить антенну</button>
+  </div>
+</header>
+
+<main>
+  <div class="stats-row">
+    <div class="stat-card"><div class="stat-label" data-i18n="stats.total_aps">Всего антенн</div><div class="stat-val" id="stat-total">0</div></div>
+    <div class="stat-card"><div class="stat-label" data-i18n="stats.online">Онлайн</div><div class="stat-val" id="stat-online" style="color:var(--green)">0</div></div>
+    <div class="stat-card"><div class="stat-label" data-i18n="stats.clients">Клиентов в сети</div><div class="stat-val" id="stat-clients" style="color:var(--blue)">0</div></div>
+    <div class="stat-card"><div class="stat-label" data-i18n="stats.avg_cpu">Средний CPU</div><div class="stat-val" id="stat-cpu">—</div></div>
+  </div>
+
+  <div class="tabs" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
+    <div style="display:flex;gap:6px">
+      <button class="tab active" id="tab-aps" onclick="switchMainTab('aps')" data-i18n="tabs.aps">Антенны</button>
+      <button class="tab" id="tab-clients" onclick="switchMainTab('clients')" data-i18n="tabs.all_clients">Все клиенты</button>
+    </div>
+    <div class="view-switch" id="ap-view-switch">
+      <button id="btn-view-cards" class="active" onclick="setApView('cards')" data-i18n="view.cards">⊞ Карточки</button>
+      <button id="btn-view-table" onclick="setApView('table')" data-i18n="view.table">☰ Таблица</button>
+    </div>
+  </div>
+
+  <section id="view-aps">
+    <div id="ap-container"></div>
+    <div id="detail-panel" class="detail-panel" style="display:none"></div>
+  </section>
+
+  <section id="view-clients" style="display:none">
+    <div class="toolbar">
+      <input class="search-input" id="client-search" oninput="renderGlobalClients()">
+      <span id="global-clients-count" style="color:var(--muted);font-size:12px"></span>
+    </div>
+    <div style="background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th data-i18n="table.ap">Антенна</th>
+            <th data-i18n="clients.band">Диапазон</th>
+            <th data-i18n="table.ip">IP</th>
+            <th>MAC</th>
+            <th data-i18n="clients.signal">Сигнал</th>
+            <th data-i18n="clients.rate">TX / RX</th>
+            <th data-i18n="clients.uptime">Время</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="global-clients-body"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div class="modal-backdrop" id="ap-modal">
+  <div class="modal">
+    <h3 id="modal-title"></h3>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <label><span data-i18n="modal.name">Название</span><input id="f-name"></label>
+      <label><span data-i18n="modal.desc">Описание / расположение</span><input id="f-desc"></label>
+      <label><span data-i18n="modal.host">IP или URL</span><input id="f-host" placeholder="192.168.100.29"></label>
+      <label><span data-i18n="modal.pass">Пароль админки</span><input id="f-pass" type="password"></label>
+    </div>
+    <div class="modal-actions">
+      <button onclick="closeApModal()" data-i18n="btn.cancel">Отмена</button>
+      <button class="primary" onclick="saveAp()" data-i18n="btn.save">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let aps = [];
+let selectedApId = null;
+let detailTab = 'clients';
+let editingApId = null;
+let mainTab = 'aps';
+let apViewMode = localStorage.getItem('i36_view_mode') || 'cards';
+let dragApId = null;
+let currentMacFilter = null;
+let currentLang = localStorage.getItem('i36_lang') || (navigator.language?.startsWith('ru') ? 'ru' : 'en');
+let dict = {};
+
+function t(key) {
+  return dict[key] ?? key;
+}
+
+function applyStaticI18n() {
+  document.documentElement.lang = currentLang;
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const k = el.getAttribute('data-i18n');
+    if (dict[k]) el.textContent = dict[k];
+  });
+  document.getElementById('client-search').placeholder = t('clients.search_placeholder');
+  document.getElementById('f-name').placeholder = t('modal.name_ph');
+  document.getElementById('f-desc').placeholder = t('modal.desc_ph');
+}
+
+async function initI18n() {
+  try {
+    const locales = await api('/api/locales');
+    const sel = document.getElementById('lang-select');
+    if (!locales.some(l => l.code === currentLang) && locales.length) {
+      currentLang = locales[0].code;
+    }
+    sel.innerHTML = locales.map(l => `<option value="${esc(l.code)}" ${l.code===currentLang?'selected':''}>🌐 ${esc(l.name)}</option>`).join('');
+    await loadLocale(currentLang);
+  } catch (e) {
+    console.error('Locale init error:', e);
+  }
+}
+
+async function loadLocale(code) {
+  dict = await api(`/api/locales/${encodeURIComponent(code)}`);
+  currentLang = code;
+  localStorage.setItem('i36_lang', code);
+  applyStaticI18n();
+  renderStats();
+  renderAps();
+  if (selectedApId) renderDetailShell();
+  if (mainTab === 'clients') renderGlobalClients();
+}
+
+async function changeLanguage(code) {
+  try {
+    await loadLocale(code);
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+function setApView(mode) {
+  apViewMode = mode;
+  localStorage.setItem('i36_view_mode', mode);
+  document.getElementById('btn-view-cards').classList.toggle('active', mode === 'cards');
+  document.getElementById('btn-view-table').classList.toggle('active', mode === 'table');
+  renderAps();
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.style.display = 'none', 3200);
+}
+
+function fmtUptime(sec) {
+  if (!sec) return '—';
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return (d ? d + t('time.d') + ' ' : '') + h + t('time.h') + ' ' + m + t('time.m');
+}
+
+function fmtTrafficMb(raw) {
+  const mb = parseFloat(raw);
+  if (isNaN(mb)) return esc(raw || '—');
+  if (mb >= 1024 * 1024) return (mb / (1024 * 1024)).toFixed(2) + ' TB';
+  if (mb >= 1024) return (mb / 1024).toFixed(2) + ' GB';
+  return mb.toFixed(2) + ' MB';
+}
+
+function fmtPackets(raw) {
+  const n = parseInt(raw, 10);
+  return isNaN(n) ? esc(raw || '0') : n.toLocaleString(currentLang === 'ru' ? 'ru-RU' : 'en-US');
+}
+
+function signalBadge(dbm) {
+  const n = parseInt(dbm, 10);
+  if (isNaN(n)) return `<span class="badge">${esc(dbm)}</span>`;
+  if (n >= -60) return `<span class="badge ok">${n} dBm</span>`;
+  if (n >= -75) return `<span class="badge warn">${n} dBm</span>`;
+  return `<span class="badge err">${n} dBm</span>`;
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    ...opts
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+async function loadAll() {
+  try {
+    aps = await api('/api/aps');
+    renderStats();
+    renderAps();
+    if (selectedApId) renderDetailShell();
+    if (mainTab === 'clients') renderGlobalClients();
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+function renderStats() {
+  const onlineAps = aps.filter(a => a.snapshot?.online);
+  const totalClients = onlineAps.reduce((s, a) => s + (a.snapshot.client_count || 0), 0);
+  const cpus = onlineAps.map(a => parseInt(a.snapshot?.sys?.cpu || '0', 10)).filter(n => !isNaN(n));
+  const avgCpu = cpus.length ? Math.round(cpus.reduce((a, b) => a + b, 0) / cpus.length) + '%' : '—';
+
+  document.getElementById('stat-total').textContent = aps.length;
+  document.getElementById('stat-online').textContent = onlineAps.length;
+  document.getElementById('stat-clients').textContent = totalClients;
+  document.getElementById('stat-cpu').textContent = avgCpu;
+}
+
+function renderAps() {
+  const container = document.getElementById('ap-container');
+  document.getElementById('btn-view-cards').classList.toggle('active', apViewMode === 'cards');
+  document.getElementById('btn-view-table').classList.toggle('active', apViewMode === 'table');
+
+  if (!aps.length) {
+    container.innerHTML = `<div class="empty">${esc(t('ap.empty'))}</div>`;
+    document.getElementById('detail-panel').style.display = 'none';
+    return;
+  }
+
+  if (apViewMode === 'table') {
+    container.innerHTML = `
+      <div class="ap-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:74px">${esc(t('table.order'))}</th>
+              <th>${esc(t('table.ap'))}</th>
+              <th>${esc(t('table.ip'))}</th>
+              <th>${esc(t('table.status'))}</th>
+              <th>${esc(t('table.clients'))}</th>
+              <th>${esc(t('ap.cpu_ram'))}</th>
+              <th>${esc(t('ap.lan_led'))}</th>
+              <th>${esc(t('table.active_ssids'))}</th>
+              <th style="width:52px"></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${aps.map((a, idx) => {
+              const s = a.snapshot;
+              const online = s?.online;
+              const badge = online ? `<span class="badge ok">${esc(t('status.online'))}</span>` : `<span class="badge err">${esc(t('status.offline'))}</span>`;
+              const activeSsids = (s?.radios || []).flatMap(r => r.ssids.filter(x => x.enabled).map(x => `${r.radio}: ${x.ssid}`));
+              return `
+                <tr class="ap-row ${selectedApId === a.id ? 'selected' : ''}"
+                    draggable="true" data-ap-id="${a.id}"
+                    ondragstart="onApDragStart(event, ${a.id})"
+                    ondragover="onApDragOver(event)"
+                    ondragleave="onApDragLeave(event)"
+                    ondrop="onApDrop(event, ${a.id})"
+                    ondragend="onApDragEnd(event)"
+                    onclick="selectAp(${a.id})">
+                  <td onclick="event.stopPropagation()">
+                    <div class="order-btns">
+                      <span class="drag-handle" title="${esc(t('ap.drag_tooltip'))}">⋮⋮</span>
+                      <button class="sm" ${idx===0?'disabled':''} onclick="moveAp(${idx}, -1)">↑</button>
+                      <button class="sm" ${idx===aps.length-1?'disabled':''} onclick="moveAp(${idx}, 1)">↓</button>
+                    </div>
+                  </td>
+                  <td>
+                    <b>${esc(a.name)}</b>
+                    ${a.description ? `<div class="ap-desc">${esc(a.description)}</div>` : ''}
+                  </td>
+                  <td class="mono">${esc(a.host)}</td>
+                  <td>${badge}</td>
+                  <td><b>${online ? s.client_count : '—'}</b></td>
+                  <td class="mono">${online ? `${esc(s.sys?.cpu)} / ${esc(s.sys?.ram)}` : '—'}</td>
+                  <td class="mono">${online ? `${esc(s.lan?.lan0_speed || '0')}M / ${s.led_on === false ? 'OFF' : 'ON'}` : '—'}</td>
+                  <td>${online ? esc(activeSsids.join(' • ') || '—') : `<span style="color:#f87171;font-size:12px">${esc(s?.error || t('ap.no_data'))}</span>`}</td>
+                  <td onclick="event.stopPropagation()">
+                    <button class="sm" title="${esc(t('ap.edit_tooltip'))}" onclick="openApModal(${a.id})">✎</button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = `<div class="ap-grid">${aps.map((a, idx) => {
+    const s = a.snapshot;
+    const online = s?.online;
+    const badge = online ? `<span class="badge ok">${esc(t('status.online'))}</span>` : `<span class="badge err">${esc(t('status.offline'))}</span>`;
+    const activeSsids = (s?.radios || []).flatMap(r => r.ssids.filter(x => x.enabled).map(x => `${r.radio}: ${x.ssid}`));
+    return `
+      <div class="ap-card ${selectedApId === a.id ? 'selected' : ''}"
+           draggable="true" data-ap-id="${a.id}"
+           ondragstart="onApDragStart(event, ${a.id})"
+           ondragover="onApDragOver(event)"
+           ondragleave="onApDragLeave(event)"
+           ondrop="onApDrop(event, ${a.id})"
+           ondragend="onApDragEnd(event)"
+           onclick="selectAp(${a.id})">
+        <div class="ap-head">
+          <div style="display:flex;gap:6px;align-items:flex-start">
+            <span class="drag-handle" title="${esc(t('ap.drag_tooltip'))}" onclick="event.stopPropagation()">⋮⋮</span>
+            <div>
+              <div class="ap-name">${esc(a.name)}</div>
+              ${a.description ? `<div class="ap-desc">${esc(a.description)}</div>` : ''}
+              <div class="ap-host">${esc(a.host)}</div>
+            </div>
+          </div>
+          <div class="ap-card-right" onclick="event.stopPropagation()">
+            ${badge}
+            <div class="order-btns">
+              <button class="sm" ${idx===0?'disabled':''} onclick="moveAp(${idx}, -1)">←</button>
+              <button class="sm" ${idx===aps.length-1?'disabled':''} onclick="moveAp(${idx}, 1)">→</button>
+            </div>
+            <button class="sm" title="${esc(t('ap.edit_tooltip'))}" onclick="openApModal(${a.id})">✎</button>
+          </div>
+        </div>
+        ${online ? `
+          <div class="meta-grid">
+            <div>${esc(t('ap.model'))}: <b>${esc(s.sys?.model || 'i36')}</b></div>
+            <div>${esc(t('ap.clients'))}: <b>${s.client_count}</b></div>
+            <div>${esc(t('ap.cpu_ram'))}: <b>${esc(s.sys?.cpu)} / ${esc(s.sys?.ram)}</b></div>
+            <div>${esc(t('ap.lan_led'))}: <b>${esc(s.lan?.lan0_speed || '0')}M / ${s.led_on === false ? 'OFF' : 'ON'}</b></div>
+            <div style="grid-column:1/-1">${esc(t('ap.ssid'))}: <b>${esc(activeSsids.join(' • ') || '—')}</b></div>
+          </div>
+        ` : `<div style="color:#f87171;font-size:12px;margin-top:8px">${esc(s?.error || t('ap.no_data'))}</div>`}
+      </div>
+    `;
+  }).join('')}</div>`;
+}
+
+function onApDragStart(e, id) {
+  dragApId = id;
+  e.currentTarget.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+}
+function onApDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  e.currentTarget.classList.add('drag-over');
+}
+function onApDragLeave(e) {
+  e.currentTarget.classList.remove('drag-over');
+}
+async function onApDrop(e, targetId) {
+  e.preventDefault();
+  e.currentTarget.classList.remove('drag-over');
+  if (dragApId == null || dragApId === targetId) return;
+  const fromIdx = aps.findIndex(x => x.id === dragApId);
+  const toIdx = aps.findIndex(x => x.id === targetId);
+  if (fromIdx < 0 || toIdx < 0) return;
+  const [moved] = aps.splice(fromIdx, 1);
+  aps.splice(toIdx, 0, moved);
+  renderAps();
+  await persistOrder();
+}
+function onApDragEnd(e) {
+  e.currentTarget.classList.remove('dragging');
+  document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+  dragApId = null;
+}
+
+async function moveAp(idx, delta) {
+  const target = idx + delta;
+  if (target < 0 || target >= aps.length) return;
+  const [moved] = aps.splice(idx, 1);
+  aps.splice(target, 0, moved);
+  renderAps();
+  await persistOrder();
+}
+
+async function persistOrder() {
+  try {
+    await api('/api/aps/reorder', {
+      method: 'POST',
+      body: JSON.stringify({ ids: aps.map(a => a.id) })
+    });
+    toast(t('toast.order_saved'));
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+function selectAp(id) {
+  selectedApId = id;
+  renderAps();
+  renderDetailShell();
+}
+
+function openDetailTab(tab) {
+  detailTab = tab;
+  renderDetailShell();
+}
+
+function renderDetailShell() {
+  const panel = document.getElementById('detail-panel');
+  const ap = aps.find(x => x.id === selectedApId);
+  if (!ap) { panel.style.display = 'none'; return; }
+  panel.style.display = 'block';
+  const s = ap.snapshot;
+
+  const tabs = [
+    ['clients', `${t('detail.clients')} (${s?.clients?.length || 0})`],
+    ['traffic', t('detail.traffic')],
+    ['ssid', t('detail.ssid')],
+    ['rf', t('detail.rf')],
+    ['scan', t('detail.scan')],
+    ['roaming', t('detail.roaming')],
+    ['macfilter', t('detail.macfilter')],
+    ['network', t('detail.network')],
+    ['tools', t('detail.tools')],
+  ];
+
+  panel.innerHTML = `
+    <div class="detail-head">
+      <div>
+        <h2 style="margin:0;font-size:18px">${esc(ap.name)} <span class="mono" style="color:var(--muted)">(${esc(ap.host)})</span></h2>
+        ${ap.description ? `<div style="color:var(--text);font-size:13px;margin-top:2px">${esc(ap.description)}</div>` : ''}
+        ${s?.sys ? `<div style="color:var(--muted);font-size:12px;margin-top:4px">SN: ${esc(s.sys.serial_number)} • FW: ${esc(s.sys.software_version)} • MAC: ${esc(s.lan?.lan_mac)} • Uptime: ${fmtUptime(s.sys.running_time_sec)}</div>` : ''}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="sm" onclick="refreshOne(${ap.id})">${esc(t('btn.poll'))}</button>
+        <button class="sm" onclick="openApModal(${ap.id})">${esc(t('btn.edit_ap'))}</button>
+        <button class="sm danger" onclick="removeAp(${ap.id})">${esc(t('btn.delete'))}</button>
+      </div>
+    </div>
+    <div class="subtabs">
+      ${tabs.map(([id, label]) => `<button class="tab ${detailTab===id?'active':''}" onclick="openDetailTab('${id}')">${esc(label)}</button>`).join('')}
+    </div>
+    <div id="detail-body"></div>
+  `;
+
+  const body = document.getElementById('detail-body');
+  if (!s || !s.online) {
+    body.innerHTML = `<div class="empty">${esc(t('ap.offline_msg'))}: ${esc(s?.error || t('ap.no_data'))}</div>`;
+    return;
+  }
+
+  if (detailTab === 'clients') renderClientsTab(ap, s, body);
+  else if (detailTab === 'traffic') renderTrafficTab(s, body);
+  else if (detailTab === 'rf') renderRfTab(ap, s, body);
+  else if (detailTab === 'ssid') loadSsidEditor(ap.id, '2.4G', '0');
+  else if (detailTab === 'scan') renderScanTab(ap.id, body);
+  else if (detailTab === 'roaming') loadRoamingTab(ap.id);
+  else if (detailTab === 'macfilter') loadMacFilterTab(ap.id, '2.4G', '0');
+  else if (detailTab === 'network') loadNetworkTab(ap.id);
+  else if (detailTab === 'tools') renderToolsTab(ap, s, body);
+}
+
+function renderClientsTab(ap, s, body) {
+  if (!s.clients.length) {
+    body.innerHTML = `<div class="empty">${esc(t('clients.empty'))}</div>`;
+    return;
+  }
+  body.innerHTML = `
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>${esc(t('clients.band'))}</th><th>IP</th><th>MAC</th><th>${esc(t('clients.signal'))}</th><th>${esc(t('clients.rate'))}</th><th>${esc(t('clients.uptime'))}</th><th></th></tr></thead>
+        <tbody>
+          ${s.clients.map(c => `
+            <tr>
+              <td><span class="badge band">${esc(c.radio)}</span></td>
+              <td class="mono">${esc(c.ip)}</td>
+              <td class="mono">${esc(c.mac)}</td>
+              <td>${signalBadge(c.signal_dbm)}</td>
+              <td class="mono">${esc(c.tx_rate)} / ${esc(c.rx_rate)} Mbps</td>
+              <td>${fmtUptime(c.connect_time_sec)}</td>
+              <td><button class="sm danger" onclick="kick(${ap.id}, '${esc(c.radio)}', '${esc(c.ssid_index)}', '${esc(c.mac)}')">${esc(t('btn.kick'))}</button></td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderTrafficTab(s, body) {
+  if (!s.traffic || !s.traffic.length) {
+    body.innerHTML = `<div class="empty">${esc(t('traffic.empty'))}</div>`;
+    return;
+  }
+  body.innerHTML = `
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>${esc(t('clients.band'))}</th><th>SSID</th><th>${esc(t('traffic.rx'))}</th><th>${esc(t('traffic.rx_packets'))}</th><th>${esc(t('traffic.tx'))}</th><th>${esc(t('traffic.tx_packets'))}</th></tr></thead>
+        <tbody>
+          ${s.traffic.map(tRow => `
+            <tr>
+              <td><span class="badge band">${esc(tRow.radio)}</span></td>
+              <td><b>${esc(tRow.ssid)}</b></td>
+              <td class="mono" title="${esc(tRow.rx_mb)} MB">${fmtTrafficMb(tRow.rx_mb)}</td>
+              <td class="mono">${fmtPackets(tRow.rx_packets)}</td>
+              <td class="mono" title="${esc(tRow.tx_mb)} MB">${fmtTrafficMb(tRow.tx_mb)}</td>
+              <td class="mono">${fmtPackets(tRow.tx_packets)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderRfTab(ap, s, body) {
+  body.innerHTML = s.radios.map(r => `
+    <div class="card-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+        <b>${esc(t('rf.band'))} ${esc(r.radio)}</b>
+        <span class="mono" style="color:var(--muted)">${esc(t('rf.mode'))}: ${esc(r.net_mode)} • ${esc(t('rf.power_range'))}: ${esc(r.min_power)}–${esc(r.max_power)} dBm</span>
+      </div>
+      <div class="form-grid">
+        <label class="check-row"><input type="checkbox" id="rf-en-${r.radio}" ${r.enabled?'checked':''}> ${esc(t('rf.enabled'))}</label>
+        <label>${esc(t('rf.channel'))}<input id="rf-ch-${r.radio}" value="${esc(r.channel)}"></label>
+        <label>${esc(t('rf.bandwidth'))}<input id="rf-bw-${r.radio}" value="${esc(r.bandwidth)}"></label>
+        <label>${esc(t('rf.power'))}<input id="rf-pwr-${r.radio}" value="${esc(r.current_power)}"></label>
+      </div>
+      <div style="margin-top:12px">
+        <button class="primary sm" onclick="saveRadio(${ap.id}, '${r.radio}')">${esc(t('btn.apply'))} ${r.radio}</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function loadSsidEditor(apId, radio, ssidIndex) {
+  const body = document.getElementById('detail-body');
+  const ap = aps.find(x => x.id === apId);
+  const radioObj = ap?.snapshot?.radios?.find(r => r.radio === radio);
+  const ssidButtons = (radioObj?.ssids || []).map(x => `
+    <button class="sm ${String(x.index)===String(ssidIndex)?'primary':''}" onclick="loadSsidEditor(${apId}, '${radio}', '${x.index}')">
+      #${x.index} ${esc(x.ssid)} ${x.enabled?'●':''}
+    </button>
+  `).join('');
+
+  body.innerHTML = `<div class="empty">${esc(t('ssid.loading'))}</div>`;
+  try {
+    const d = await api(`/api/aps/${apId}/ssid?radio=${encodeURIComponent(radio)}&ssid_index=${encodeURIComponent(ssidIndex)}`);
+    body.innerHTML = `
+      <div class="pill-row">
+        <button class="sm ${radio==='2.4G'?'primary':''}" onclick="loadSsidEditor(${apId}, '2.4G', '0')">2.4 GHz</button>
+        <button class="sm ${radio==='5G'?'primary':''}" onclick="loadSsidEditor(${apId}, '5G', '0')">5 GHz</button>
+      </div>
+      <div class="pill-row">${ssidButtons}</div>
+      <div class="card-box">
+        <div class="form-grid">
+          <label>${esc(t('ssid.name'))}<input id="s-ssid" value="${esc(d.ssid)}"></label>
+          <label>${esc(t('ssid.security'))}
+            <select id="s-sec">
+              <option value="none" ${d.sec_type==='none'?'selected':''}>${esc(t('ssid.sec_none'))}</option>
+              <option value="mixed wpa/wpa2-psk" ${d.sec_type==='mixed wpa/wpa2-psk'?'selected':''}>WPA/WPA2-PSK</option>
+              <option value="wpa3saewpa2psk" ${d.sec_type==='wpa3saewpa2psk'?'selected':''}>WPA3-SAE / WPA2-PSK</option>
+            </select>
+          </label>
+          <label>${esc(t('ssid.password'))}<input id="s-pwd" value="${esc(d.wpapsk_pwd)}"></label>
+          <label>${esc(t('ssid.max_clients'))}<input id="s-max" value="${esc(d.max_client_num)}"></label>
+          <label class="check-row"><input type="checkbox" id="s-en" ${d.ssid_en?'checked':''}> ${esc(t('ssid.enabled'))}</label>
+          <label class="check-row"><input type="checkbox" id="s-bcast" ${d.broadcast_ssid?'checked':''}> ${esc(t('ssid.broadcast'))}</label>
+          <label class="check-row"><input type="checkbox" id="s-mlo" ${d.mlo_en?'checked':''}> ${esc(t('ssid.mlo'))}</label>
+          <label class="check-row"><input type="checkbox" id="s-iso" ${d.sta_isolate?'checked':''}> ${esc(t('ssid.sta_isolate'))}</label>
+          <label class="check-row"><input type="checkbox" id="s-guest" ${d.is_guest?'checked':''}> ${esc(t('ssid.guest'))}</label>
+        </div>
+        <div style="margin-top:14px">
+          <button class="primary" onclick="saveSsid(${apId}, '${radio}', '${ssidIndex}')">${esc(t('ssid.save'))}</button>
+        </div>
+      </div>
+    `;
+  } catch (e) {
+    body.innerHTML = `<div class="empty" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</div>`;
+  }
+}
+
+async function saveSsid(apId, radio, ssidIndex) {
+  try {
+    const secType = document.getElementById('s-sec').value;
+    const pwd = document.getElementById('s-pwd').value;
+    await api(`/api/aps/${apId}/ssid`, {
+      method: 'POST',
+      body: JSON.stringify({
+        radio,
+        ssid_index: ssidIndex,
+        ssid: document.getElementById('s-ssid').value,
+        ssid_en: document.getElementById('s-en').checked,
+        broadcast_ssid: document.getElementById('s-bcast').checked,
+        mlo_en: document.getElementById('s-mlo').checked,
+        sta_isolate: document.getElementById('s-iso').checked,
+        ssid_isolate: false,
+        wmf: false,
+        is_guest: document.getElementById('s-guest').checked,
+        max_client_num: document.getElementById('s-max').value || '48',
+        sec_type: secType,
+        wpapsk_pwd: secType === 'none' ? null : pwd
+      })
+    });
+    toast(t('toast.ssid_saved'));
+    await loadAll();
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+function renderScanTab(apId, body) {
+  body.innerHTML = `
+    <div class="pill-row">
+      <button class="primary sm" onclick="runScan(${apId}, '2.4G')">${esc(t('scan.btn_2g'))}</button>
+      <button class="primary sm" onclick="runScan(${apId}, '5G')">${esc(t('scan.btn_5g'))}</button>
+    </div>
+    <div id="scan-out"><div class="empty">${esc(t('scan.prompt'))}</div></div>
+  `;
+}
+
+async function runScan(apId, radio) {
+  const out = document.getElementById('scan-out');
+  out.innerHTML = `<div class="empty">${esc(t('scan.running'))}</div>`;
+  try {
+    const list = await api(`/api/aps/${apId}/scan?radio=${encodeURIComponent(radio)}`);
+    if (!list.length) {
+      out.innerHTML = `<div class="empty">${esc(t('scan.empty'))}</div>`;
+      return;
+    }
+    list.sort((a, b) => parseInt(b.signal || '-100', 10) - parseInt(a.signal || '-100', 10));
+    out.innerHTML = `
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>SSID</th><th>BSSID (MAC)</th><th>${esc(t('scan.channel'))}</th><th>${esc(t('scan.bandwidth'))}</th><th>${esc(t('ssid.security'))}</th><th>${esc(t('clients.signal'))}</th></tr></thead>
+          <tbody>
+            ${list.map(n => `
+              <tr>
+                <td><b>${esc(n.ssid || t('scan.hidden'))}</b></td>
+                <td class="mono">${esc(n.mac)}</td>
+                <td>${esc(n.channel)}</td>
+                <td>${esc(n.bandwidth)} MHz</td>
+                <td>${esc(n.sec_type)}</td>
+                <td>${signalBadge(n.signal)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  } catch (e) {
+    out.innerHTML = `<div class="empty" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</div>`;
+  }
+}
+
+async function loadRoamingTab(apId) {
+  const body = document.getElementById('detail-body');
+  body.innerHTML = `<div class="empty">${esc(t('roaming.loading'))}</div>`;
+  try {
+    const r = await api(`/api/aps/${apId}/roaming`);
+    body.innerHTML = `
+      <div class="card-box">
+        <h4>${esc(t('roaming.title'))}</h4>
+        <div class="form-grid">
+          <label class="check-row"><input type="checkbox" id="rm-11k" ${r.enable_11k?'checked':''}> 802.11k (Neighbor Report)</label>
+          <label class="check-row"><input type="checkbox" id="rm-11v" ${r.enable_11v?'checked':''}> 802.11v (BSS Transition)</label>
+          <label class="check-row"><input type="checkbox" id="rm-11r" ${r.enable_11r?'checked':''}> 802.11r (Fast Transition)</label>
+          <label>${esc(t('roaming.rssi_2g'))}<input id="rm-2g" value="${esc(r.rssi_2g)}"></label>
+          <label>${esc(t('roaming.rssi_5g'))}<input id="rm-5g" value="${esc(r.rssi_5g)}"></label>
+          <label>${esc(t('roaming.band_rssi'))}<input id="rm-band5" value="${esc(r.band_safe_rssi_5)}"></label>
+          <label>${esc(t('roaming.ap_rssi'))}<input id="rm-ap5" value="${esc(r.ap_safe_rssi_5)}"></label>
+        </div>
+        <div style="margin-top:14px">
+          <button class="primary" onclick="saveRoaming(${apId})">${esc(t('roaming.save'))}</button>
+        </div>
+      </div>
+    `;
+  } catch (e) {
+    body.innerHTML = `<div class="empty" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</div>`;
+  }
+}
+
+async function saveRoaming(apId) {
+  try {
+    await api(`/api/aps/${apId}/roaming`, {
+      method: 'POST',
+      body: JSON.stringify({
+        enable_11k: document.getElementById('rm-11k').checked,
+        enable_11v: document.getElementById('rm-11v').checked,
+        enable_11r: document.getElementById('rm-11r').checked,
+        rssi_2g: document.getElementById('rm-2g').value,
+        rssi_5g: document.getElementById('rm-5g').value,
+        band_safe_rssi_5: document.getElementById('rm-band5').value,
+        ap_safe_rssi_5: document.getElementById('rm-ap5').value
+      })
+    });
+    toast(t('toast.roaming_saved'));
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+async function loadMacFilterTab(apId, radio, ssidIndex) {
+  const body = document.getElementById('detail-body');
+  body.innerHTML = `<div class="empty">${esc(t('macfilter.loading'))}</div>`;
+  try {
+    currentMacFilter = await api(`/api/aps/${apId}/mac-filter?radio=${encodeURIComponent(radio)}&ssid_index=${encodeURIComponent(ssidIndex)}`);
+    renderMacFilterBody(apId);
+  } catch (e) {
+    body.innerHTML = `<div class="empty" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</div>`;
+  }
+}
+
+function renderMacFilterBody(apId) {
+  const mf = currentMacFilter;
+  const body = document.getElementById('detail-body');
+  body.innerHTML = `
+    <div class="pill-row">
+      <button class="sm ${mf.radio==='2.4G'?'primary':''}" onclick="loadMacFilterTab(${apId}, '2.4G', '0')">2.4 GHz (SSID #0)</button>
+      <button class="sm ${mf.radio==='5G'?'primary':''}" onclick="loadMacFilterTab(${apId}, '5G', '0')">5 GHz (SSID #0)</button>
+    </div>
+    <div class="card-box">
+      <div class="form-grid" style="margin-bottom:14px">
+        <label class="check-row"><input type="checkbox" id="mf-en" ${mf.filter_enable?'checked':''}> ${esc(t('macfilter.enable'))}</label>
+        <label>${esc(t('macfilter.mode'))}
+          <select id="mf-mode">
+            <option value="deny" ${mf.filter_mode==='deny'?'selected':''}>${esc(t('macfilter.deny'))}</option>
+            <option value="allow" ${mf.filter_mode==='allow'?'selected':''}>${esc(t('macfilter.allow'))}</option>
+          </select>
+        </label>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <input id="mf-new-mac" placeholder="AA:BB:CC:DD:EE:FF" style="max-width:240px">
+        <button class="sm" onclick="addMacEntry(${apId})">${esc(t('macfilter.add'))}</button>
+      </div>
+      <table>
+        <thead><tr><th>#</th><th>MAC</th><th></th></tr></thead>
+        <tbody>
+          ${mf.mac_list.length ? mf.mac_list.map((e, i) => `
+            <tr>
+              <td>${i + 1}</td>
+              <td class="mono">${esc(e.mac)}</td>
+              <td><button class="sm danger" onclick="delMacEntry(${apId}, ${i})">${esc(t('btn.delete'))}</button></td>
+            </tr>
+          `).join('') : `<tr><td colspan="3" style="color:var(--muted);text-align:center">${esc(t('macfilter.empty'))}</td></tr>`}
+        </tbody>
+      </table>
+      <div style="margin-top:14px">
+        <button class="primary" onclick="saveMacFilter(${apId})">${esc(t('macfilter.save'))}</button>
+      </div>
+    </div>
+  `;
+}
+
+function addMacEntry(apId) {
+  const inp = document.getElementById('mf-new-mac');
+  const mac = (inp.value || '').trim().toUpperCase();
+  if (!mac) return;
+  currentMacFilter.filter_enable = document.getElementById('mf-en').checked;
+  currentMacFilter.filter_mode = document.getElementById('mf-mode').value;
+  currentMacFilter.mac_list.push({ index: String(currentMacFilter.mac_list.length + 1), mac, mac_en: true });
+  renderMacFilterBody(apId);
+}
+
+function delMacEntry(apId, idx) {
+  currentMacFilter.filter_enable = document.getElementById('mf-en').checked;
+  currentMacFilter.filter_mode = document.getElementById('mf-mode').value;
+  currentMacFilter.mac_list.splice(idx, 1);
+  renderMacFilterBody(apId);
+}
+
+async function saveMacFilter(apId) {
+  currentMacFilter.filter_enable = document.getElementById('mf-en').checked;
+  currentMacFilter.filter_mode = document.getElementById('mf-mode').value;
+  try {
+    await api(`/api/aps/${apId}/mac-filter`, { method: 'POST', body: JSON.stringify(currentMacFilter) });
+    toast(t('toast.macfilter_saved'));
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+async function loadNetworkTab(apId) {
+  const body = document.getElementById('detail-body');
+  body.innerHTML = `<div class="empty">${esc(t('network.loading'))}</div>`;
+  try {
+    const n = await api(`/api/aps/${apId}/network`);
+    body.innerHTML = `
+      <div class="card-box">
+        <h4>${esc(t('network.title'))} (MAC: <span class="mono">${esc(n.lan_mac)}</span>)</h4>
+        <div class="form-grid">
+          <label>${esc(t('network.device_name'))}<input id="net-name" value="${esc(n.device_name)}"></label>
+          <label>${esc(t('network.lan_type'))}
+            <select id="net-type">
+              <option value="dhcp" ${n.lan_type==='dhcp'?'selected':''}>DHCP</option>
+              <option value="static" ${n.lan_type==='static'?'selected':''}>Static IP</option>
+            </select>
+          </label>
+          <label>${esc(t('network.lan_ip'))}<input id="net-ip" value="${esc(n.lan_ip)}"></label>
+          <label>${esc(t('network.mask'))}<input id="net-mask" value="${esc(n.lan_mask)}"></label>
+          <label>${esc(t('network.gw'))}<input id="net-gw" value="${esc(n.lan_gw)}"></label>
+          <label>${esc(t('network.dns1'))}<input id="net-dns1" value="${esc(n.pre_dns)}"></label>
+          <label>${esc(t('network.dns2'))}<input id="net-dns2" value="${esc(n.alt_dns)}"></label>
+          <label>${esc(t('network.mip'))}<input id="net-mip" value="${esc(n.manage_ip)}"></label>
+          <label>${esc(t('network.mmask'))}<input id="net-mmask" value="${esc(n.manage_mask)}"></label>
+        </div>
+        <div style="margin-top:14px">
+          <button class="primary" onclick="saveNetwork(${apId})">${esc(t('network.save'))}</button>
+        </div>
+      </div>
+    `;
+  } catch (e) {
+    body.innerHTML = `<div class="empty" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</div>`;
+  }
+}
+
+async function saveNetwork(apId) {
+  if (!confirm(t('confirm.network'))) return;
+  try {
+    await api(`/api/aps/${apId}/network`, {
+      method: 'POST',
+      body: JSON.stringify({
+        device_name: document.getElementById('net-name').value,
+        lan_type: document.getElementById('net-type').value,
+        lan_ip: document.getElementById('net-ip').value,
+        lan_mask: document.getElementById('net-mask').value,
+        lan_gw: document.getElementById('net-gw').value,
+        pre_dns: document.getElementById('net-dns1').value,
+        alt_dns: document.getElementById('net-dns2').value,
+        manage_ip: document.getElementById('net-mip').value,
+        manage_mask: document.getElementById('net-mmask').value
+      })
+    });
+    toast(t('toast.network_saved'));
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+function renderToolsTab(ap, s, body) {
+  const ledState = s.led_on !== false;
+  body.innerHTML = `
+    <div class="card-box">
+      <h4>${esc(t('tools.actions_title'))}</h4>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button onclick="toggleLed(${ap.id}, ${!ledState})">${esc(ledState ? t('tools.led_on_to_off') : t('tools.led_off_to_on'))}</button>
+        <button onclick="window.location='/api/aps/${ap.id}/backup'">${esc(t('tools.backup'))}</button>
+        <button class="danger" onclick="rebootAp(${ap.id})">${esc(t('tools.reboot'))}</button>
+      </div>
+    </div>
+
+    <div class="card-box">
+      <h4>${esc(t('tools.ping_title'))}</h4>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="ping-target" value="8.8.8.8" placeholder="${esc(t('tools.ping_placeholder'))}" style="max-width:260px">
+        <button class="primary sm" onclick="runPing(${ap.id})">${esc(t('tools.ping_btn'))}</button>
+      </div>
+      <div id="ping-out"></div>
+    </div>
+
+    <div class="card-box">
+      <div class="toolbar" style="margin-bottom:8px">
+        <h4 style="margin:0">${esc(t('tools.logs_title'))}</h4>
+        <div style="display:flex;gap:8px">
+          <button class="sm" onclick="loadLogs(${ap.id})">${esc(t('tools.logs_load'))}</button>
+          <button class="sm danger" onclick="clearLogs(${ap.id})">${esc(t('tools.logs_clear'))}</button>
+        </div>
+      </div>
+      <div id="logs-out"><div style="color:var(--muted);font-size:12px">${esc(t('tools.logs_hint'))}</div></div>
+    </div>
+  `;
+}
+
+async function toggleLed(apId, on) {
+  try {
+    await api(`/api/aps/${apId}/led`, { method: 'POST', body: JSON.stringify({ on }) });
+    toast(on ? t('toast.led_on') : t('toast.led_off'));
+    await loadAll();
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+async function rebootAp(apId) {
+  if (!confirm(t('confirm.reboot'))) return;
+  try {
+    await api(`/api/aps/${apId}/reboot`, { method: 'POST' });
+    toast(t('toast.reboot_sent'));
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+async function runPing(apId) {
+  const target = document.getElementById('ping-target').value.trim();
+  const out = document.getElementById('ping-out');
+  out.innerHTML = `<pre class="out-box">${esc(t('tools.ping_running'))}</pre>`;
+  try {
+    const res = await api(`/api/aps/${apId}/ping`, { method: 'POST', body: JSON.stringify({ target }) });
+    const lines = res.map((r, i) =>
+      r.time_ms === '-1'
+        ? `#${i+1}: Request timed out (${r.resolved_ip || target})`
+        : `#${i+1}: Reply from ${r.resolved_ip || target}: ttl=${r.ttl} time=${r.time_ms} ms`
+    );
+    out.innerHTML = `<pre class="out-box">${esc(lines.join('\n') || t('ap.no_data'))}</pre>`;
+  } catch (e) {
+    out.innerHTML = `<pre class="out-box" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</pre>`;
+  }
+}
+
+async function loadLogs(apId) {
+  const out = document.getElementById('logs-out');
+  out.innerHTML = `<pre class="out-box">${esc(t('tools.logs_loading'))}</pre>`;
+  try {
+    const logs = await api(`/api/aps/${apId}/logs`);
+    if (!logs.length) {
+      out.innerHTML = `<pre class="out-box">${esc(t('tools.logs_empty'))}</pre>`;
+      return;
+    }
+    const text = logs.map(l => `[${l.time}] (${l.log_type}) ${l.log_info}`).join('\n');
+    out.innerHTML = `<pre class="out-box">${esc(text)}</pre>`;
+  } catch (e) {
+    out.innerHTML = `<pre class="out-box" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</pre>`;
+  }
+}
+
+async function clearLogs(apId) {
+  if (!confirm(t('confirm.clear_logs'))) return;
+  try {
+    await api(`/api/aps/${apId}/logs`, { method: 'DELETE' });
+    toast(t('toast.logs_cleared'));
+    await loadLogs(apId);
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+async function saveRadio(apId, radio) {
+  const ap = aps.find(x => x.id === apId);
+  const r = ap?.snapshot?.radios?.find(x => x.radio === radio);
+  if (!r) return;
+  try {
+    await api(`/api/aps/${apId}/radio`, {
+      method: 'POST',
+      body: JSON.stringify({
+        radio,
+        wifi_en: document.getElementById(`rf-en-${radio}`).checked,
+        channel: document.getElementById(`rf-ch-${radio}`).value,
+        bandwidth: document.getElementById(`rf-bw-${radio}`).value,
+        current_power: document.getElementById(`rf-pwr-${radio}`).value,
+        net_mode: r.net_mode.replace(/\//g, ''),
+        country_code: r.country_code || 'ALL',
+        lock_channel: r.lock_channel,
+        lock_power: r.lock_power
+      })
+    });
+    toast(t('toast.rf_saved'));
+    await loadAll();
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+async function kick(apId, radio, ssidIndex, mac) {
+  if (!confirm(`${t('confirm.kick')} ${mac}?`)) return;
+  try {
+    await api(`/api/aps/${apId}/kick`, {
+      method: 'POST',
+      body: JSON.stringify({ radio, ssid_index: ssidIndex, mac })
+    });
+    toast(`${t('toast.kicked')}: ${mac}`);
+    await loadAll();
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+async function refreshOne(id) {
+  try {
+    await api(`/api/aps/${id}/refresh`, { method: 'POST' });
+    toast(t('toast.updated'));
+    await loadAll();
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+async function removeAp(id) {
+  if (!confirm(t('confirm.delete_ap'))) return;
+  try {
+    await api(`/api/aps/${id}`, { method: 'DELETE' });
+    if (selectedApId === id) selectedApId = null;
+    toast(t('toast.ap_deleted'));
+    await loadAll();
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+function openApModal(id = null) {
+  editingApId = id;
+  const ap = id ? aps.find(x => x.id === id) : null;
+  document.getElementById('modal-title').textContent = ap ? t('modal.edit_title') : t('modal.add_title');
+  document.getElementById('f-name').value = ap?.name || '';
+  document.getElementById('f-desc').value = ap?.description || '';
+  document.getElementById('f-host').value = ap?.host || '';
+  document.getElementById('f-pass').value = '';
+  document.getElementById('f-pass').placeholder = ap ? t('modal.pass_ph_edit') : t('modal.pass_ph_new');
+  document.getElementById('ap-modal').classList.add('open');
+}
+
+function closeApModal() {
+  document.getElementById('ap-modal').classList.remove('open');
+}
+
+async function saveAp() {
+  const name = document.getElementById('f-name').value.trim();
+  const description = document.getElementById('f-desc').value.trim();
+  const host = document.getElementById('f-host').value.trim();
+  const password = document.getElementById('f-pass').value;
+  try {
+    if (editingApId) {
+      await api(`/api/aps/${editingApId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name, description, host, password: password || null })
+      });
+      toast(t('toast.ap_updated'));
+    } else {
+      const created = await api('/api/aps', {
+        method: 'POST',
+        body: JSON.stringify({ name, description, host, password })
+      });
+      selectedApId = created.id;
+      toast(t('toast.ap_added'));
+    }
+    closeApModal();
+    await loadAll();
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message);
+  }
+}
+
+function switchMainTab(tab) {
+  mainTab = tab;
+  document.getElementById('tab-aps').classList.toggle('active', tab === 'aps');
+  document.getElementById('tab-clients').classList.toggle('active', tab === 'clients');
+  document.getElementById('view-aps').style.display = tab === 'aps' ? 'block' : 'none';
+  document.getElementById('view-clients').style.display = tab === 'clients' ? 'block' : 'none';
+  document.getElementById('ap-view-switch').style.display = tab === 'aps' ? 'inline-flex' : 'none';
+  if (tab === 'clients') renderGlobalClients();
+}
+
+function renderGlobalClients() {
+  const q = (document.getElementById('client-search').value || '').toLowerCase();
+  const rows = [];
+  for (const ap of aps) {
+    for (const c of (ap.snapshot?.clients || [])) {
+      const hay = `${ap.name} ${ap.description} ${ap.host} ${c.radio} ${c.ip} ${c.mac}`.toLowerCase();
+      if (!q || hay.includes(q)) rows.push({ ap, c });
+    }
+  }
+  document.getElementById('global-clients-count').textContent = `${t('clients.shown')}: ${rows.length}`;
+  document.getElementById('global-clients-body').innerHTML = rows.length
+    ? rows.map(({ ap, c }) => `
+      <tr>
+        <td><b>${esc(ap.name)}</b><div class="ap-host">${esc(ap.host)}</div></td>
+        <td><span class="badge band">${esc(c.radio)}</span></td>
+        <td class="mono">${esc(c.ip)}</td>
+        <td class="mono">${esc(c.mac)}</td>
+        <td>${signalBadge(c.signal_dbm)}</td>
+        <td class="mono">${esc(c.tx_rate)} / ${esc(c.rx_rate)}</td>
+        <td>${fmtUptime(c.connect_time_sec)}</td>
+        <td><button class="sm danger" onclick="kick(${ap.id}, '${esc(c.radio)}', '${esc(c.ssid_index)}', '${esc(c.mac)}')">${esc(t('btn.kick'))}</button></td>
+      </tr>
+    `).join('')
+    : `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px">${esc(t('clients.not_found'))}</td></tr>`;
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+initI18n().then(loadAll);
+setInterval(loadAll, 30000);
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+[package]
+name = "i36-controller"
+version = "0.1.0"
+edition = "2021"
+description = "Unified controller, REST API and Web UI for Tenda i36 Wi-Fi 7 Access Points"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+base64 = "0.22"
+chrono = "0.4"
+rand = "0.8"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

@@ -1,0 +1,654 @@
+mod db;
+mod tenda;
+
+use axum::{
+    extract::{Path, Query, State},
+    http::{header, StatusCode},
+    response::{Html, IntoResponse, Json, Response},
+    routing::{get, patch, post},
+    Router,
+};
+use chrono::Local;
+use db::{ApPublic, ApRecord, CreateApInput, Database, DbError, UpdateApInput};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{collections::HashMap, sync::Arc, time::Duration};
+use tenda::{
+    ApSnapshot, MacFilterConfig, NeighborAp, NetworkConfig, PingResult, RoamingConfig,
+    SysLogEntry, TendaError, TendaI36Client, UpdateNetworkInput, UpdateRadioInput,
+    UpdateSsidInput, WifiClient,
+};
+use tokio::sync::{Mutex, RwLock};
+use tracing::{error, info, warn};
+
+const INDEX_HTML: &str = include_str!("../web/index.html");
+const LOCALE_RU: &str = include_str!("../web/locales/ru.json");
+const LOCALE_EN: &str = include_str!("../web/locales/en.json");
+
+#[derive(Debug, Serialize)]
+struct LocaleMeta {
+    code: String,
+    name: String,
+}
+
+#[derive(Clone)]
+struct AppState {
+    db: Database,
+    snapshots: Arc<RwLock<HashMap<i64, ApSnapshot>>>,
+    clients: Arc<RwLock<HashMap<i64, Arc<Mutex<TendaI36Client>>>>>,
+}
+
+impl AppState {
+    async fn client_for(&self, ap: &ApRecord) -> Result<Arc<Mutex<TendaI36Client>>, TendaError> {
+        {
+            let map = self.clients.read().await;
+            if let Some(c) = map.get(&ap.id) {
+                return Ok(c.clone());
+            }
+        }
+        let client = Arc::new(Mutex::new(TendaI36Client::new(&ap.host, &ap.password)?));
+        let mut map = self.clients.write().await;
+        Ok(map.entry(ap.id).or_insert_with(|| client.clone()).clone())
+    }
+
+    async fn drop_client(&self, id: i64) {
+        self.clients.write().await.remove(&id);
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct ApWithSnapshot {
+    #[serde(flatten)]
+    ap: ApPublic,
+    snapshot: Option<ApSnapshot>,
+}
+
+#[derive(Debug, Serialize)]
+struct GlobalClientRow {
+    ap_id: i64,
+    ap_name: String,
+    ap_host: String,
+    #[serde(flatten)]
+    client: WifiClient,
+}
+
+#[derive(Debug, Deserialize)]
+struct SsidQuery {
+    radio: String,
+    #[serde(default = "default_ssid_index")]
+    ssid_index: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RadioQuery {
+    radio: String,
+}
+
+fn default_ssid_index() -> String {
+    "0".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+struct KickInput {
+    radio: String,
+    #[serde(default = "default_ssid_index")]
+    ssid_index: String,
+    mac: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct LedInput {
+    on: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct PingInput {
+    target: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReorderInput {
+    ids: Vec<i64>,
+}
+
+#[tokio::main]
+async fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "i36_controller=info".into()),
+        )
+        .init();
+
+    let db_path = std::env::var("I36_DB_PATH").unwrap_or_else(|_| "i36_controller.db".to_string());
+    let bind_addr =
+        std::env::var("I36_BIND").unwrap_or_else(|_| "127.0.0.1:8090".to_string());
+
+    let db = Database::open(&db_path).expect("failed to open SQLite database");
+    let snapshots = Arc::new(RwLock::new(HashMap::new()));
+    let clients = Arc::new(RwLock::new(HashMap::new()));
+    let state = AppState {
+        db,
+        snapshots,
+        clients,
+    };
+
+    let poller_state = state.clone();
+    tokio::spawn(async move {
+        poll_all_aps(&poller_state).await;
+        let mut interval = tokio::time::interval(Duration::from_secs(30));
+        loop {
+            interval.tick().await;
+            poll_all_aps(&poller_state).await;
+        }
+    });
+
+    let app = Router::new()
+        .route("/", get(serve_index))
+        .route("/api/locales", get(list_locales))
+        .route("/api/locales/{code}", get(get_locale))
+        .route("/api/aps", get(list_aps).post(create_ap))
+        .route("/api/aps/reorder", post(reorder_aps))
+        .route("/api/aps/{id}", patch(update_ap).delete(delete_ap))
+        .route("/api/aps/{id}/refresh", post(refresh_ap))
+        .route("/api/aps/{id}/kick", post(kick_client))
+        .route("/api/aps/{id}/ssid", get(get_ssid).post(update_ssid))
+        .route("/api/aps/{id}/radio", post(update_radio))
+        .route("/api/aps/{id}/network", get(get_network).post(update_network))
+        .route("/api/aps/{id}/roaming", get(get_roaming).post(update_roaming))
+        .route("/api/aps/{id}/mac-filter", get(get_mac_filter).post(update_mac_filter))
+        .route("/api/aps/{id}/scan", get(scan_neighbors))
+        .route("/api/aps/{id}/led", post(set_led))
+        .route("/api/aps/{id}/reboot", post(reboot_ap))
+        .route("/api/aps/{id}/ping", post(ping_from_ap))
+        .route("/api/aps/{id}/logs", get(get_logs).delete(clear_logs))
+        .route("/api/aps/{id}/backup", get(download_backup))
+        .route("/api/clients", get(list_all_clients))
+        .with_state(state);
+
+    info!("i36-controller listening on http://{bind_addr}");
+    let listener = tokio::net::TcpListener::bind(&bind_addr)
+        .await
+        .expect("failed to bind address");
+    axum::serve(listener, app).await.expect("server failed");
+}
+
+async fn poll_all_aps(state: &AppState) {
+    let aps = match state.db.list_aps() {
+        Ok(list) => list,
+        Err(e) => {
+            error!("Failed to list APs for polling: {e}");
+            return;
+        }
+    };
+
+    let mut handles = Vec::with_capacity(aps.len());
+    for ap in aps {
+        let state = state.clone();
+        handles.push(tokio::spawn(async move {
+            let snap = poll_single_ap(&state, &ap).await;
+            state.snapshots.write().await.insert(ap.id, snap);
+        }));
+    }
+    for h in handles {
+        let _ = h.await;
+    }
+}
+
+async fn poll_single_ap(state: &AppState, ap: &ApRecord) -> ApSnapshot {
+    match state.client_for(ap).await {
+        Ok(mutex) => {
+            let client = mutex.lock().await;
+            match client.fetch_snapshot().await {
+                Ok(snap) => snap,
+                Err(e) => {
+                    warn!("Poll failed for {} ({}): {e}", ap.name, ap.host);
+                    offline_snapshot(e.to_string())
+                }
+            }
+        }
+        Err(e) => offline_snapshot(e.to_string()),
+    }
+}
+
+fn offline_snapshot(err: String) -> ApSnapshot {
+    ApSnapshot {
+        online: false,
+        fetched_at: Local::now().to_rfc3339(),
+        error: Some(err),
+        sys: None,
+        lan: None,
+        manage_ip: None,
+        led_on: None,
+        client_count: 0,
+        radios: Vec::new(),
+        clients: Vec::new(),
+        traffic: Vec::new(),
+    }
+}
+
+async fn serve_index() -> Html<&'static str> {
+    Html(INDEX_HTML)
+}
+
+async fn list_locales() -> Json<Vec<LocaleMeta>> {
+    let mut map: HashMap<String, String> = HashMap::new();
+    map.insert("ru".to_string(), "Русский".to_string());
+    map.insert("en".to_string(), "English".to_string());
+
+    if let Ok(entries) = std::fs::read_dir("web/locales") {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("json") {
+                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    if let Ok(raw) = std::fs::read_to_string(&path) {
+                        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+                            let name = val
+                                .get("_meta")
+                                .and_then(|m| m.get("name"))
+                                .and_then(|v| v.as_str())
+                                .unwrap_or(stem)
+                                .to_string();
+                            map.insert(stem.to_string(), name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut list: Vec<LocaleMeta> = map
+        .into_iter()
+        .map(|(code, name)| LocaleMeta { code, name })
+        .collect();
+    list.sort_by(|a, b| a.code.cmp(&b.code));
+    Json(list)
+}
+
+async fn get_locale(Path(code): Path<String>) -> Result<Json<Value>, ApiError> {
+    if !code
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(ApiError::BadRequest("invalid locale code".into()));
+    }
+
+    let disk_path = format!("web/locales/{code}.json");
+    if let Ok(raw) = std::fs::read_to_string(&disk_path) {
+        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+            return Ok(Json(val));
+        }
+    }
+
+    let embedded = match code.as_str() {
+        "ru" => Some(LOCALE_RU),
+        "en" => Some(LOCALE_EN),
+        _ => None,
+    };
+    if let Some(raw) = embedded {
+        let val: Value = serde_json::from_str(raw)
+            .map_err(|e| ApiError::Internal(format!("locale parse error: {e}")))?;
+        return Ok(Json(val));
+    }
+
+    Err(ApiError::NotFound)
+}
+
+async fn list_aps(State(state): State<AppState>) -> Result<Json<Vec<ApWithSnapshot>>, ApiError> {
+    let aps = state.db.list_aps()?;
+    let snaps = state.snapshots.read().await;
+    let out = aps
+        .into_iter()
+        .map(|ap| {
+            let snap = snaps.get(&ap.id).cloned();
+            ApWithSnapshot {
+                ap: ApPublic::from(&ap),
+                snapshot: snap,
+            }
+        })
+        .collect();
+    Ok(Json(out))
+}
+
+async fn create_ap(
+    State(state): State<AppState>,
+    Json(input): Json<CreateApInput>,
+) -> Result<(StatusCode, Json<ApWithSnapshot>), ApiError> {
+    if input.name.trim().is_empty() || input.host.trim().is_empty() {
+        return Err(ApiError::BadRequest("name and host are required".into()));
+    }
+    let ap = state.db.create_ap(input)?;
+    let snap = poll_single_ap(&state, &ap).await;
+    state.snapshots.write().await.insert(ap.id, snap.clone());
+    Ok((
+        StatusCode::CREATED,
+        Json(ApWithSnapshot {
+            ap: ApPublic::from(&ap),
+            snapshot: Some(snap),
+        }),
+    ))
+}
+
+async fn update_ap(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<UpdateApInput>,
+) -> Result<Json<ApWithSnapshot>, ApiError> {
+    let ap = state.db.update_ap(id, input)?;
+    state.drop_client(id).await;
+    let snap = poll_single_ap(&state, &ap).await;
+    state.snapshots.write().await.insert(ap.id, snap.clone());
+    Ok(Json(ApWithSnapshot {
+        ap: ApPublic::from(&ap),
+        snapshot: Some(snap),
+    }))
+}
+
+async fn delete_ap(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    state.db.delete_ap(id)?;
+    state.drop_client(id).await;
+    state.snapshots.write().await.remove(&id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn reorder_aps(
+    State(state): State<AppState>,
+    Json(input): Json<ReorderInput>,
+) -> Result<StatusCode, ApiError> {
+    state.db.reorder_aps(&input.ids)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn refresh_ap(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<ApWithSnapshot>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let snap = poll_single_ap(&state, &ap).await;
+    state.snapshots.write().await.insert(ap.id, snap.clone());
+    Ok(Json(ApWithSnapshot {
+        ap: ApPublic::from(&ap),
+        snapshot: Some(snap),
+    }))
+}
+
+async fn kick_client(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<KickInput>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let res = {
+        let client = mutex.lock().await;
+        client
+            .kick_client(&input.radio, &input.ssid_index, &input.mac)
+            .await?
+    };
+    let snap = poll_single_ap(&state, &ap).await;
+    state.snapshots.write().await.insert(ap.id, snap);
+    Ok(Json(res))
+}
+
+async fn get_ssid(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(q): Query<SsidQuery>,
+) -> Result<Json<tenda::SsidDetail>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    let detail = client.get_ssid_detail(&q.radio, &q.ssid_index).await?;
+    Ok(Json(detail))
+}
+
+async fn update_ssid(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<UpdateSsidInput>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let res = {
+        let client = mutex.lock().await;
+        client.update_ssid(&input).await?
+    };
+    let snap = poll_single_ap(&state, &ap).await;
+    state.snapshots.write().await.insert(ap.id, snap);
+    Ok(Json(res))
+}
+
+async fn update_radio(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<UpdateRadioInput>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let res = {
+        let client = mutex.lock().await;
+        client.update_radio(&input).await?
+    };
+    let snap = poll_single_ap(&state, &ap).await;
+    state.snapshots.write().await.insert(ap.id, snap);
+    Ok(Json(res))
+}
+
+async fn get_network(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<NetworkConfig>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.get_network().await?))
+}
+
+async fn update_network(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<UpdateNetworkInput>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    let res = client.update_network(&input).await?;
+    Ok(Json(res))
+}
+
+async fn get_roaming(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<RoamingConfig>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.get_roaming().await?))
+}
+
+async fn update_roaming(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<RoamingConfig>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.update_roaming(&input).await?))
+}
+
+async fn get_mac_filter(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(q): Query<SsidQuery>,
+) -> Result<Json<MacFilterConfig>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.get_mac_filter(&q.radio, &q.ssid_index).await?))
+}
+
+async fn update_mac_filter(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<MacFilterConfig>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.update_mac_filter(&input).await?))
+}
+
+async fn scan_neighbors(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(q): Query<RadioQuery>,
+) -> Result<Json<Vec<NeighborAp>>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.scan_neighbors(&q.radio).await?))
+}
+
+async fn set_led(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<LedInput>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let res = {
+        let client = mutex.lock().await;
+        client.set_led(input.on).await?
+    };
+    let snap = poll_single_ap(&state, &ap).await;
+    state.snapshots.write().await.insert(ap.id, snap);
+    Ok(Json(res))
+}
+
+async fn reboot_ap(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.reboot().await?))
+}
+
+async fn ping_from_ap(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(input): Json<PingInput>,
+) -> Result<Json<Vec<PingResult>>, ApiError> {
+    if input.target.trim().is_empty() {
+        return Err(ApiError::BadRequest("target is required".into()));
+    }
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.ping(input.target.trim()).await?))
+}
+
+async fn get_logs(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<SysLogEntry>>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.get_logs().await?))
+}
+
+async fn clear_logs(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    Ok(Json(client.clear_logs().await?))
+}
+
+async fn download_backup(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiError> {
+    let ap = state.db.get_ap(id)?;
+    let mutex = state.client_for(&ap).await?;
+    let client = mutex.lock().await;
+    let bytes = client.download_backup().await?;
+    let safe_name: String = ap
+        .name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    let disp = format!("attachment; filename=\"i36_{safe_name}_APCfm.cfg\"");
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+            (header::CONTENT_DISPOSITION, disp),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+async fn list_all_clients(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<GlobalClientRow>>, ApiError> {
+    let aps = state.db.list_aps()?;
+    let snaps = state.snapshots.read().await;
+    let mut rows = Vec::new();
+    for ap in aps {
+        if let Some(snap) = snaps.get(&ap.id) {
+            for c in &snap.clients {
+                rows.push(GlobalClientRow {
+                    ap_id: ap.id,
+                    ap_name: ap.name.clone(),
+                    ap_host: ap.host.clone(),
+                    client: c.clone(),
+                });
+            }
+        }
+    }
+    Ok(Json(rows))
+}
+
+enum ApiError {
+    NotFound,
+    BadRequest(String),
+    Internal(String),
+}
+
+impl From<DbError> for ApiError {
+    fn from(e: DbError) -> Self {
+        match e {
+            DbError::NotFound => ApiError::NotFound,
+            DbError::Sql(err) => ApiError::BadRequest(err.to_string()),
+        }
+    }
+}
+
+impl From<TendaError> for ApiError {
+    fn from(e: TendaError) -> Self {
+        match e {
+            TendaError::AuthFailed => ApiError::BadRequest(e.to_string()),
+            _ => ApiError::Internal(e.to_string()),
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, msg) = match self {
+            ApiError::NotFound => (StatusCode::NOT_FOUND, "Not found".to_string()),
+            ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
+            ApiError::Internal(m) => (StatusCode::BAD_GATEWAY, m),
+        };
+        (status, Json(json!({ "error": msg }))).into_response()
+    }
+}
