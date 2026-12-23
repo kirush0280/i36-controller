@@ -273,6 +273,7 @@ let mainTab = 'aps';
 let apViewMode = localStorage.getItem('i36_view_mode') || 'cards';
 let dragApId = null;
 let currentMacFilter = null;
+let scanCache = {};
 let currentLang = localStorage.getItem('i36_lang') || (navigator.language?.startsWith('ru') ? 'ru' : 'en');
 let dict = {};
 
@@ -398,12 +399,16 @@ async function api(url, opts = {}) {
   return data;
 }
 
-async function loadAll() {
+async function loadAll(isAutoPoll = false) {
   try {
     aps = await api('/api/aps');
     renderStats();
     renderAps();
-    if (selectedApId) renderDetailShell();
+    if (selectedApId) {
+      if (!isAutoPoll || detailTab === 'clients' || detailTab === 'traffic') {
+        renderDetailShell();
+      }
+    }
     if (mainTab === 'clients') renderGlobalClients();
   } catch (e) {
     toast(t('toast.error') + ': ' + e.message);
@@ -812,12 +817,45 @@ async function saveSsid(apId, radio, ssidIndex) {
 }
 
 function renderScanTab(apId, body) {
+  const cached = scanCache[apId];
   body.innerHTML = `
     <div class="pill-row">
       <button class="primary sm" onclick="runScan(${apId}, '2.4G')">${esc(t('scan.btn_2g'))}</button>
       <button class="primary sm" onclick="runScan(${apId}, '5G')">${esc(t('scan.btn_5g'))}</button>
     </div>
     <div id="scan-out"><div class="empty">${esc(t('scan.prompt'))}</div></div>
+  `;
+  if (cached) {
+    renderScanResults(cached.list);
+  }
+}
+
+function renderScanResults(list) {
+  const out = document.getElementById('scan-out');
+  if (!out) return;
+  if (!list.length) {
+    out.innerHTML = `<div class="empty">${esc(t('scan.empty'))}</div>`;
+    return;
+  }
+  const sorted = [...list].sort((a, b) => parseInt(b.signal || '-100', 10) - parseInt(a.signal || '-100', 10));
+  out.innerHTML = `
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>SSID</th><th>BSSID (MAC)</th><th>${esc(t('scan.channel'))}</th><th>${esc(t('scan.bandwidth'))}</th><th>${esc(t('ssid.security'))}</th><th>${esc(t('clients.signal'))}</th></tr></thead>
+        <tbody>
+          ${sorted.map(n => `
+            <tr>
+              <td><b>${esc(n.ssid || t('scan.hidden'))}</b></td>
+              <td class="mono">${esc(n.mac)}</td>
+              <td>${esc(n.channel)}</td>
+              <td>${esc(n.bandwidth)} MHz</td>
+              <td>${esc(n.sec_type)}</td>
+              <td>${signalBadge(n.signal)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
   `;
 }
 
@@ -826,30 +864,8 @@ async function runScan(apId, radio) {
   out.innerHTML = `<div class="empty">${esc(t('scan.running'))}</div>`;
   try {
     const list = await api(`/api/aps/${apId}/scan?radio=${encodeURIComponent(radio)}`);
-    if (!list.length) {
-      out.innerHTML = `<div class="empty">${esc(t('scan.empty'))}</div>`;
-      return;
-    }
-    list.sort((a, b) => parseInt(b.signal || '-100', 10) - parseInt(a.signal || '-100', 10));
-    out.innerHTML = `
-      <div style="overflow-x:auto">
-        <table>
-          <thead><tr><th>SSID</th><th>BSSID (MAC)</th><th>${esc(t('scan.channel'))}</th><th>${esc(t('scan.bandwidth'))}</th><th>${esc(t('ssid.security'))}</th><th>${esc(t('clients.signal'))}</th></tr></thead>
-          <tbody>
-            ${list.map(n => `
-              <tr>
-                <td><b>${esc(n.ssid || t('scan.hidden'))}</b></td>
-                <td class="mono">${esc(n.mac)}</td>
-                <td>${esc(n.channel)}</td>
-                <td>${esc(n.bandwidth)} MHz</td>
-                <td>${esc(n.sec_type)}</td>
-                <td>${signalBadge(n.signal)}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    `;
+    scanCache[apId] = { radio, list };
+    renderScanResults(list);
   } catch (e) {
     out.innerHTML = `<div class="empty" style="color:#f87171">${esc(t('toast.error'))}: ${esc(e.message)}</div>`;
   }
@@ -1282,8 +1298,8 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
 
-initI18n().then(loadAll);
-setInterval(loadAll, 30000);
+initI18n().then(() => loadAll(false));
+setInterval(() => loadAll(true), 30000);
 </script>
 </body>
 </html>
