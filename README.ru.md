@@ -54,14 +54,16 @@ docker run -d --name i36-controller \
   ghcr.io/kirush0280/i36-controller:latest
 ```
 
-**Пример запуска на MikroTik RouterOS (`/container`, ARM64 / RB5009 и др.):**
+**Пример запуска на MikroTik RouterOS (`/container`, ARM64 / RB5009 / RouterOS 7.25+):**
 ```routeros
 /interface veth add name=veth-i36 address=172.18.0.4/24 gateway=172.18.0.1
-/interface bridge port add bridge=containers interface=veth-i36
-/container mounts add name=i36-data src=/usb2/containers/i36-controller/data dst=/data
+/interface bridge port add bridge=bridge-oc interface=veth-i36
+/ip firewall nat add chain=srcnat action=masquerade src-address=172.18.0.4 dst-address=192.168.100.0/24 comment="i36-controller to LAN"
 /container add remote-image=ghcr.io/kirush0280/i36-controller:latest \
   interface=veth-i36 root-dir=/usb2/containers/i36-controller/image \
-  mounts=i36-data logging=yes start-on-boot=yes name=i36-controller
+  mount=/usb2/containers/i36-controller/data:/data:rw \
+  logging=yes start-on-boot=yes name=i36-controller
+/container start [find name=i36-controller]
 ```
 
 ### Ручная сборка и запуск
