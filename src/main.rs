@@ -602,6 +602,12 @@ async fn kick_client(
             .kick_client(&input.radio, &input.ssid_index, &input.mac)
             .await?
     };
+    info!(
+        "Kick {} on {} ({}): {}",
+        input.mac, ap.name, input.radio, res
+    );
+    // Give the AP's Wi-Fi driver a moment to drop the STA before re-polling
+    tokio::time::sleep(Duration::from_millis(1500)).await;
     let snap = poll_single_ap(&state, &ap).await;
     state.snapshots.write().await.insert(ap.id, snap);
     Ok(Json(res))
