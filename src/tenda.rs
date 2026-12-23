@@ -22,6 +22,14 @@ pub enum TendaError {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FirmwareUpdateInfo {
+    pub latest_version: Option<String>,
+    pub update_available: bool,
+    pub source: Option<String>,
+    pub download_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApSnapshot {
     pub online: bool,
     pub fetched_at: String,
@@ -30,6 +38,8 @@ pub struct ApSnapshot {
     pub lan: Option<LanStatus>,
     pub manage_ip: Option<String>,
     pub led_on: Option<bool>,
+    pub ap_cloud_new_version: Option<String>,
+    pub firmware_update: Option<FirmwareUpdateInfo>,
     pub client_count: usize,
     pub radios: Vec<RadioSnapshot>,
     pub clients: Vec<WifiClient>,
@@ -352,7 +362,9 @@ impl TendaI36Client {
                 "lanStatus": {},
                 "wifiClientNum": { "ssidIndex": "", "radio": "" },
                 "lanManageCfgGet": {},
-                "sysLedCtrlGet": {}
+                "sysLedCtrlGet": {},
+                "getSoftWareUpgrade": {},
+                "sysUpgradeGet": ""
             }))
             .await?;
 
@@ -391,6 +403,28 @@ impl TendaI36Client {
             .and_then(|m| m.get("enable"))
             .and_then(|v| v.as_str())
             .map(|s| s == "on");
+
+        let ap_cloud_new_version = sys_resp
+            .get("sysUpgradeGet")
+            .and_then(|u| {
+                u.get("newVersion")
+                    .or_else(|| u.get("version"))
+                    .or_else(|| u.get("softVersion"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.trim().to_string())
+            })
+            .or_else(|| {
+                sys_resp
+                    .get("getSoftWareUpgrade")
+                    .and_then(|u| {
+                        u.get("newVersion")
+                            .or_else(|| u.get("version"))
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .map(|s| s.trim().to_string())
+                    })
+            });
 
         let mut radios = Vec::new();
         let mut clients = Vec::new();
@@ -516,6 +550,8 @@ impl TendaI36Client {
             lan,
             manage_ip,
             led_on,
+            ap_cloud_new_version,
+            firmware_update: None,
             client_count,
             radios,
             clients,

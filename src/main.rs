@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tenda::{
-    ApSnapshot, MacFilterConfig, NeighborAp, NetworkConfig, PingResult, RoamingConfig,
-    SysLogEntry, TendaError, TendaI36Client, UpdateNetworkInput, UpdateRadioInput,
+    ApSnapshot, FirmwareUpdateInfo, MacFilterConfig, NeighborAp, NetworkConfig, PingResult,
+    RoamingConfig, SysLogEntry, TendaError, TendaI36Client, UpdateNetworkInput, UpdateRadioInput,
     UpdateSsidInput, WifiClient,
 };
 use tokio::sync::{Mutex, RwLock};
@@ -31,11 +31,21 @@ struct LocaleMeta {
     name: String,
 }
 
+const TENDA_FW_HELP_URL: &str = "https://www.tendacn.com/product/help/i36";
+
+#[derive(Debug, Clone, Serialize)]
+struct OfficialFirmwareInfo {
+    version: String,
+    checked_at: String,
+    download_url: String,
+}
+
 #[derive(Clone)]
 struct AppState {
     db: Database,
     snapshots: Arc<RwLock<HashMap<i64, ApSnapshot>>>,
     clients: Arc<RwLock<HashMap<i64, Arc<Mutex<TendaI36Client>>>>>,
+    official_fw: Arc<RwLock<Option<OfficialFirmwareInfo>>>,
 }
 
 impl AppState {
@@ -127,11 +137,24 @@ async fn main() {
     let db = Database::open(&db_path).expect("failed to open SQLite database");
     let snapshots = Arc::new(RwLock::new(HashMap::new()));
     let clients = Arc::new(RwLock::new(HashMap::new()));
+    let official_fw = Arc::new(RwLock::new(None));
     let state = AppState {
         db,
         snapshots,
         clients,
+        official_fw,
     };
+
+    // Background firmware checker (on startup + every 6 hours)
+    let fw_state = state.clone();
+    tokio::spawn(async move {
+        refresh_official_firmware(&fw_state).await;
+        let mut interval = tokio::time::interval(Duration::from_secs(6 * 3600));
+        loop {
+            interval.tick().await;
+            refresh_official_firmware(&fw_state).await;
+        }
+    });
 
     let poller_state = state.clone();
     tokio::spawn(async move {
@@ -147,6 +170,7 @@ async fn main() {
         .route("/", get(serve_index))
         .route("/api/locales", get(list_locales))
         .route("/api/locales/{code}", get(get_locale))
+        .route("/api/firmware/check", post(check_firmware_now))
         .route("/api/aps", get(list_aps).post(create_ap))
         .route("/api/aps/reorder", post(reorder_aps))
         .route("/api/aps/{id}", patch(update_ap).delete(delete_ap))
@@ -220,11 +244,161 @@ fn offline_snapshot(err: String) -> ApSnapshot {
         lan: None,
         manage_ip: None,
         led_on: None,
+        ap_cloud_new_version: None,
+        firmware_update: None,
         client_count: 0,
         radios: Vec::new(),
         clients: Vec::new(),
         traffic: Vec::new(),
     }
+}
+
+fn parse_fw_version(v: &str) -> Option<Vec<u64>> {
+    let mut nums = Vec::new();
+    let mut cur = String::new();
+    for ch in v.chars() {
+        if ch.is_ascii_digit() {
+            cur.push(ch);
+        } else if !cur.is_empty() {
+            if let Ok(n) = cur.parse::<u64>() {
+                nums.push(n);
+            }
+            cur.clear();
+        }
+    }
+    if !cur.is_empty() {
+        if let Ok(n) = cur.parse::<u64>() {
+            nums.push(n);
+        }
+    }
+    if nums.len() >= 3 {
+        Some(nums)
+    } else {
+        None
+    }
+}
+
+fn is_newer_version(candidate: &str, current: &str) -> bool {
+    match (parse_fw_version(candidate), parse_fw_version(current)) {
+        (Some(cand), Some(curr)) => cand > curr,
+        _ => false,
+    }
+}
+
+fn extract_latest_tenda_version(html: &str) -> Option<String> {
+    let bytes = html.as_bytes();
+    let mut best: Option<(Vec<u64>, String)> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        if (bytes[i] == b'V' || bytes[i] == b'v')
+            && i + 1 < bytes.len()
+            && bytes[i + 1].is_ascii_digit()
+        {
+            let start = i;
+            let mut j = i + 1;
+            let mut dots = 0;
+            while j < bytes.len() && (bytes[j].is_ascii_digit() || bytes[j] == b'.') {
+                if bytes[j] == b'.' {
+                    dots += 1;
+                }
+                j += 1;
+            }
+            if dots >= 2 && j < bytes.len() && bytes[j] == b'(' {
+                let mut k = j + 1;
+                while k < bytes.len() && bytes[k].is_ascii_digit() {
+                    k += 1;
+                }
+                if k > j + 1 && k < bytes.len() && bytes[k] == b')' {
+                    let raw = format!("V{}", &html[start + 1..=k]);
+                    if let Some(parsed) = parse_fw_version(&raw) {
+                        if best.as_ref().map(|(b, _)| parsed > *b).unwrap_or(true) {
+                            best = Some((parsed, raw));
+                        }
+                    }
+                    i = k + 1;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    best.map(|(_, s)| s)
+}
+
+async fn refresh_official_firmware(state: &AppState) -> Option<OfficialFirmwareInfo> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .ok()?;
+    match client.get(TENDA_FW_HELP_URL).send().await {
+        Ok(resp) => {
+            if let Ok(html) = resp.text().await {
+                if let Some(version) = extract_latest_tenda_version(&html) {
+                    info!("Latest official Tenda i36 firmware on tendacn.com: {version}");
+                    let info = OfficialFirmwareInfo {
+                        version,
+                        checked_at: Local::now().to_rfc3339(),
+                        download_url: TENDA_FW_HELP_URL.to_string(),
+                    };
+                    *state.official_fw.write().await = Some(info.clone());
+                    return Some(info);
+                }
+            }
+        }
+        Err(e) => warn!("Failed to check official Tenda firmware: {e}"),
+    }
+    state.official_fw.read().await.clone()
+}
+
+fn enrich_snapshot_with_fw(
+    mut snap: ApSnapshot,
+    official: &Option<OfficialFirmwareInfo>,
+) -> ApSnapshot {
+    let current = match snap.sys.as_ref().map(|s| s.software_version.as_str()) {
+        Some(v) if !v.is_empty() => v,
+        _ => return snap,
+    };
+
+    let mut latest: Option<String> = None;
+    let mut source: Option<String> = None;
+    let mut download_url: Option<String> = None;
+
+    if let Some(off) = official {
+        latest = Some(off.version.clone());
+        source = Some("tendacn.com".to_string());
+        download_url = Some(off.download_url.clone());
+    }
+
+    if let Some(cloud_v) = &snap.ap_cloud_new_version {
+        let pick_cloud = latest
+            .as_ref()
+            .map(|l| is_newer_version(cloud_v, l))
+            .unwrap_or(true);
+        if pick_cloud {
+            latest = Some(cloud_v.clone());
+            source = Some("ap-cloud".to_string());
+        }
+    }
+
+    let update_available = latest
+        .as_ref()
+        .map(|l| is_newer_version(l, current))
+        .unwrap_or(false);
+
+    snap.firmware_update = Some(FirmwareUpdateInfo {
+        latest_version: latest,
+        update_available,
+        source,
+        download_url,
+    });
+    snap
+}
+
+async fn check_firmware_now(
+    State(state): State<AppState>,
+) -> Json<Value> {
+    let info = refresh_official_firmware(&state).await;
+    Json(json!({ "official": info }))
 }
 
 async fn serve_index() -> Html<&'static str> {
@@ -297,10 +471,14 @@ async fn get_locale(Path(code): Path<String>) -> Result<Json<Value>, ApiError> {
 async fn list_aps(State(state): State<AppState>) -> Result<Json<Vec<ApWithSnapshot>>, ApiError> {
     let aps = state.db.list_aps()?;
     let snaps = state.snapshots.read().await;
+    let official = state.official_fw.read().await.clone();
     let out = aps
         .into_iter()
         .map(|ap| {
-            let snap = snaps.get(&ap.id).cloned();
+            let snap = snaps
+                .get(&ap.id)
+                .cloned()
+                .map(|s| enrich_snapshot_with_fw(s, &official));
             ApWithSnapshot {
                 ap: ApPublic::from(&ap),
                 snapshot: snap,

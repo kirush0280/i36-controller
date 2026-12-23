@@ -114,6 +114,9 @@
   .badge.err { background: rgba(239,68,68,0.14); color: #f87171; }
   .badge.warn { background: rgba(234,179,8,0.14); color: #facc15; }
   .badge.band { background: rgba(56,189,248,0.14); color: var(--blue); }
+  .badge.fw { background: rgba(148,163,184,0.14); color: #cbd5e1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .badge.fw-update { background: rgba(249,115,22,0.2); color: #fb923c; text-decoration: none; }
+  .fw-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
 
   .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 10px; }
   .meta-grid b { color: var(--text); font-weight: 600; }
@@ -366,6 +369,24 @@ function signalBadge(dbm) {
   return `<span class="badge err">${n} dBm</span>`;
 }
 
+function fwBadges(s) {
+  const ver = s?.sys?.software_version;
+  if (!ver) return '';
+  const upd = s?.firmware_update;
+  const latest = upd?.latest_version;
+  const tip = upd?.update_available
+    ? `${t('ap.fw_update_avail')}: ${latest}`
+    : latest
+      ? `${t('ap.fw_up_to_date')} (${t('ap.fw_latest_site')}: ${latest})`
+      : t('ap.fw');
+  const verBadge = `<span class="badge fw" title="${esc(tip)}">FW ${esc(ver)}${latest && !upd?.update_available ? ' ✓' : ''}</span>`;
+  if (upd?.update_available && latest) {
+    const href = upd.download_url || 'https://www.tendacn.com/product/help/i36';
+    return `${verBadge} <a class="badge fw-update" href="${esc(href)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="${esc(t('ap.fw_update_avail'))}">⬆ ${esc(latest)}</a>`;
+  }
+  return verBadge;
+}
+
 async function api(url, opts = {}) {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
@@ -422,6 +443,7 @@ function renderAps() {
               <th>${esc(t('table.ap'))}</th>
               <th>${esc(t('table.ip'))}</th>
               <th>${esc(t('table.status'))}</th>
+              <th>${esc(t('ap.fw'))}</th>
               <th>${esc(t('table.clients'))}</th>
               <th>${esc(t('ap.cpu_ram'))}</th>
               <th>${esc(t('ap.lan_led'))}</th>
@@ -457,6 +479,7 @@ function renderAps() {
                   </td>
                   <td class="mono">${esc(a.host)}</td>
                   <td>${badge}</td>
+                  <td>${online ? fwBadges(s) : '—'}</td>
                   <td><b>${online ? s.client_count : '—'}</b></td>
                   <td class="mono">${online ? `${esc(s.sys?.cpu)} / ${esc(s.sys?.ram)}` : '—'}</td>
                   <td class="mono">${online ? `${esc(s.lan?.lan0_speed || '0')}M / ${s.led_on === false ? 'OFF' : 'ON'}` : '—'}</td>
@@ -507,6 +530,7 @@ function renderAps() {
           </div>
         </div>
         ${online ? `
+          <div class="fw-row">${fwBadges(s)}</div>
           <div class="meta-grid">
             <div>${esc(t('ap.model'))}: <b>${esc(s.sys?.model || 'i36')}</b></div>
             <div>${esc(t('ap.clients'))}: <b>${s.client_count}</b></div>
